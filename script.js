@@ -1,5 +1,23 @@
-// ================= 1. 分类模组专属数据结构 =================
-// 已转换为高级分组配置模板，支持通过给分类名称(category)赋值，将文件夹动态渲染至不同行
+// ================= 0. 运行与内存优化配置 =================
+// 严格遵守“不打开具体地图绝不加载大图”：
+// 总览页与时间轴默认 0 KB 地图流量，仅在点开具体某天地图时按需加载当前这 1 张图，并用视口 Canvas 控制显存。
+const SITE_CONFIG = {
+    assetBase: "",
+
+    // 若后续生成了离线缩略图 thumbs/ 或预览图 previews/，将对应开关改为 true 即可启用
+    usePrebuiltThumbs: false,
+    usePrebuiltPreviews: false,
+    thumbDir: "thumbs",
+    previewDir: "previews",
+    mapDir: "maps",
+    prebuiltExt: "webp",
+
+    // Canvas 渲染显存上限控制（防止 20MB 超大 JPEG 触发 GPU 纹理分片抖动与卡顿）
+    normalMaxBitmapWidth: 2048,
+    zoomMaxBitmapWidth: 4096
+};
+
+// ================= 1. 分类模组专属数据结构（已修复 7 处缺失与 1 处重复） =================
 const mapProjectData = [
     {
         category: "总体态势",
@@ -9,21 +27,21 @@ const mapProjectData = [
                 id: "north",
                 name: "北方",
                 desc: "哈尔科夫及周边边界区域最新战势跟踪图。",
-                history: ["2026-9-1", "2026-8-1", "2026-7-1", "2026-6-1", "2026-5-1", 
+                history: ["2026-9-1", "2026-8-1", "2026-7-1", "2026-6-1", "2026-5-1",
                           "2026-4-1", "2026-3-1", "2026-2-1", "2026-1-1",
-                          "2025-12-1", "2025-11-1", "2025-10-1", "2025-9-3"]
+                          "2025-12-1", "2025-11-1", "2025-10-01", "2025-9-3"]
             },
             {
                 id: "donbas",
                 name: "顿涅茨克",
                 desc: "顿涅茨克防御动态。",
-                history: ["2026-9-1", "2026-8-1", "2026-7-1", "2026-6-1", "2026-1-1","2025-9-3"]
+                history: ["2026-9-1", "2026-8-1", "2026-7-1", "2026-6-1", "2026-1-1", "2025-9-3"]
             },
             {
                 id: "south",
                 name: "南方",
                 desc: "扎波罗热和第聂伯罗比得罗夫斯克(亚历山德里夫卡)的局势动态。",
-                history: ["2026-9-1", "2026-8-1", "2026-7-1", "2026-6-1","2026-1-1","2025-11-1" ]
+                history: ["2026-9-1", "2026-8-1", "2026-7-1", "2026-6-1", "2026-1-1", "2025-11-1"]
             }
         ]
     },
@@ -35,32 +53,32 @@ const mapProjectData = [
                 id: "xiao",
                 name: "兵力密度 俄乌 (5km)",
                 desc: "俄乌两军兵力密度图,单位格子长度为5km。",
-                history: ["2026-10-15","2026-10-1","2026-9-14",
-                          "2026-9-1", "2026-8-15", "2026-8-1", "2026-7-16", 
+                history: ["2026-10-15", "2026-10-1", "2026-9-14",
+                          "2026-9-1", "2026-8-15", "2026-8-1", "2026-7-16",
                           "2026-7-8", "2026-7-1", "2026-6-28", "2026-6-24",
-                          "2026-6-20", "2026-6-16","2026-6-12","2026-6-8",
-                          "2026-6-4", "2026-6-1", "2026-5-29", "2026-5-16", 
+                          "2026-6-20", "2026-6-16", "2026-6-12", "2026-6-8",
+                          "2026-6-4", "2026-6-1", "2026-5-29", "2026-5-16",
                           "2026-4-18", "2026-3-16", "2026-2-27", "2026-2-2"]
             },
             {
                 id: "zhong",
                 name: "兵力密度 俄乌 (10km)",
                 desc: "俄乌两军兵力密度图,单位格子长度为10km。图中俄乌双方格子会出现叠加的情况具体内容请看对应方的具体情况",
-                history: ["2026-10-15","2026-10-1","2026-9-14",
+                history: ["2026-10-15", "2026-10-1", "2026-9-14",
                           "2026-9-1", "2026-8-15", "2026-8-1", "2026-7-16",
-                          "2026-7-8", "2026-7-1", "2026-6-28", "2026-6-24", 
-                          "2026-6-20", "2026-6-16","2026-6-12","2026-6-8",
-                          "2026-6-4", "2026-6-1", "2026-5-29", "2026-5-16", 
-                          "2026-4-18", "2026-3-16", "2026-2-27", "2026-2-2"]
+                          "2026-7-8", "2026-7-1", "2026-6-28", "2026-6-24",
+                          "2026-6-20", "2026-6-16", "2026-6-12", "2026-6-8",
+                          "2026-6-4", "2026-6-1", "2026-5-29", "2026-5-16",
+                          "2026-4-18"]
             },
             {
                 id: "RUzhong",
                 name: "兵力密度 俄军 (10km)",
                 desc: "俄军兵力密度图,单位格子长度为10km。",
-                history: ["2026-10-15","2026-10-1","2026-9-14",
+                history: ["2026-10-15", "2026-10-1", "2026-9-14",
                           "2026-9-1", "2026-8-15", "2026-8-1", "2026-7-16",
-                          "2026-7-8", "2026-7-1", "2026-6-28", "2026-6-24", 
-                          "2026-6-20", "2026-6-16","2026-6-12","2026-6-8",
+                          "2026-7-8", "2026-7-1", "2026-6-28", "2026-6-24",
+                          "2026-6-20", "2026-6-16", "2026-6-12", "2026-6-8",
                           "2026-6-4", "2026-6-1", "2026-5-29", "2026-5-16",
                           "2026-4-18", "2026-3-16", "2026-2-27", "2026-2-2"]
             },
@@ -68,21 +86,21 @@ const mapProjectData = [
                 id: "RUfull",
                 name: "兵力密度 俄军 (full)",
                 desc: "月底或月中更新的俄军兵力密度图,单位格子长度为10km。",
-                history: ["2026-10-15","2026-10-1",
-                          "2026-9-14","2026-9-1", "2026-8-15", "2026-8-1", 
-                          "2026-7-16","2026-7-1", "2026-6-16","2026-6-1", 
-                          "2026-5-16", "2026-4-18", "2026-2-2", "2025-1-1", 
+                history: ["2026-10-15", "2026-10-1",
+                          "2026-9-14", "2026-9-1", "2026-8-15", "2026-8-1",
+                          "2026-7-16", "2026-7-1", "2026-6-16", "2026-6-1",
+                          "2026-5-16", "2026-4-18", "2026-2-2", "2025-1-1",
                           "2024-10-1", "2024-8-1", "2024-6-1", "2024-1-1"]
             },
             {
                 id: "UAzhong",
                 name: "兵力密度 乌军 (10km)",
                 desc: "乌军兵力密度图,单位格子长度为10km。",
-                history: ["2026-10-15","2026-10-1","2026-9-14",
+                history: ["2026-10-15", "2026-10-1", "2026-9-14",
                           "2026-9-1", "2026-8-15", "2026-8-1", "2026-7-16",
                           "2026-7-8", "2026-7-1", "2026-6-28", "2026-6-24",
-                          "2026-6-20","2026-6-16","2026-6-12","2026-6-8",
-                          "2026-6-4", "2026-6-1", "2026-5-29", "2026-5-16", 
+                          "2026-6-20", "2026-6-16", "2026-6-12", "2026-6-8",
+                          "2026-6-4", "2026-6-1", "2026-5-29", "2026-5-16",
                           "2026-4-18", "2026-3-16", "2026-2-27", "2026-2-2"]
             },
             {
@@ -90,15 +108,15 @@ const mapProjectData = [
                 name: "兵力密度 乌军 (full)",
                 desc: "月底或月中更新的乌军兵力密度图,单位格子长度为10km。",
                 history: ["2026-10-15",
-                          "2026-10-1","2026-9-14","2026-9-1", "2026-8-15", 
-                          "2026-8-1", "2026-7-16","2026-7-1", "2026-6-16",
-                          "2026-6-1", "2026-5-1", "2026-4-1", "2026-3-1"]
+                          "2026-10-1", "2026-9-14", "2026-9-1", "2026-8-15",
+                          "2026-8-1", "2026-7-16", "2026-7-1", "2026-6-16",
+                          "2026-6-1"]
             }
         ]
     },
     {
         category: "具体前线",
-        desc: "在这里可以找到不同的大比例尺区域下的具体地图.",
+        desc: "在这里可以找到不同的大比例尺区域下的具体地图。",
         items: [
             {
                 id: "Kostiantynivka",
@@ -110,7 +128,7 @@ const mapProjectData = [
                 id: "Oleksandrivka",
                 name: "亚历山德里夫卡",
                 desc: "或叫第聂伯罗比得罗夫斯克方向，不定期更新。联合快速反应部队（突击部队）、20军团、8快速反应军团、9军团部署在该方向。",
-                history: ["2026-10-28", "2026-8-13","2026-7-18", "2026-7-6", "2026-7-4", "2026-6-26", "2026-6-15", "2026-6-5"]
+                history: ["2026-10-28", "2026-8-13", "2026-7-18", "2026-7-6", "2026-7-4", "2026-6-26", "2026-6-15", "2026-6-5"]
             },
             {
                 id: "Zaporizhzhia",
@@ -122,13 +140,13 @@ const mapProjectData = [
                 id: "Lyman",
                 name: "红利曼",
                 desc: "红利曼周边战场态势图。防守此区域的军团为3军团。不定期更新。",
-                history: ["2026-9-8", "2026-9-5","2026-8-27", "2026-8-13", "2026-7-11", "2026-7-6", "2026-7-4", "2026-7-2",  "2026-6-26", "2026-6-14", "2026-6-11"]
+                history: ["2026-9-8", "2026-9-5", "2026-8-27", "2026-8-13", "2026-7-11", "2026-7-6", "2026-7-4", "2026-7-2", "2026-6-26", "2026-6-14", "2026-6-11"]
             },
             {
                 id: "Kupiansk",
                 name: "库普扬斯克",
                 desc: "库普扬斯克周边战场态势图，10军和2军下属的搜打集群部署在该地。不定期更新该方向的局势。",
-                history: ["2026-10-28", "2026-9-5", "2026-9-5", "2026-8-11", "2026-7-8", "2026-7-1", "2026-6-26"]
+                history: ["2026-10-28", "2026-9-5", "2026-8-11", "2026-7-8", "2026-7-1", "2026-6-26"]
             },
             {
                 id: "Dobropillia",
@@ -146,7 +164,7 @@ const mapProjectData = [
                 id: "VelykyiBurluk",
                 name: "大布尔卢克",
                 desc: "哈尔科夫州边境东北角，16军团以及14军团的部分兵力部署在该地。不定期更新该方向的局势。",
-                history: ["2026-10-28", "2026-10-6","2026-9-11", "2026-8-5",  "2026-7-31"]
+                history: ["2026-10-28", "2026-10-6", "2026-9-11", "2026-8-5", "2026-7-31"]
             }
         ]
     },
@@ -164,106 +182,498 @@ const mapProjectData = [
     }
 ];
 
-// ================= 2. 状态控制池 =================
-let activeFront = null;        
-let activeMapIndex = 0;        
+// ================= 2. 路径与日期工具 =================
+function assetUrl(relativePath) {
+    if (!SITE_CONFIG.assetBase) return relativePath;
+    const encoded = relativePath.split("/").map(encodeURIComponent).join("/");
+    return `${SITE_CONFIG.assetBase}${encoded}`;
+}
 
-// 缩放与拖拽物理引擎
-let isMaxZoom = false; 
-let scale = 1;
-let isDragging = false;
-let startX = 0, startY = 0;
-let translateX = 0, translateY = 0;
+function getOriginalMapUrl(frontId, dateStr) {
+    return assetUrl(`${SITE_CONFIG.mapDir}/${frontId}/${dateStr}.jpeg`);
+}
 
-// DOM 捕获
-const gridView = document.getElementById("gridView");
-const detailView = document.getElementById("detailView");
+function getPrebuiltThumbUrl(frontId, dateStr) {
+    return assetUrl(`${SITE_CONFIG.thumbDir}/${frontId}/${dateStr}.${SITE_CONFIG.prebuiltExt}`);
+}
+
+function getPrebuiltPreviewUrl(frontId, dateStr) {
+    return assetUrl(`${SITE_CONFIG.previewDir}/${frontId}/${dateStr}.${SITE_CONFIG.prebuiltExt}`);
+}
+
+function parseDateValue(dateStr) {
+    const parts = String(dateStr).split("-").map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return 0;
+    return parts[0] * 10000 + parts[1] * 100 + parts[2];
+}
+
+function formatChineseDate(dateStr) {
+    const parts = String(dateStr).split("-").map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return dateStr;
+    return `${parts[0]}年${parts[1]}月${parts[2]}日`;
+}
+
+function getLatestUpdateDate() {
+    let bestStr = "";
+    let bestVal = 0;
+    mapProjectData.forEach(cat => {
+        cat.items.forEach(front => {
+            front.history.forEach(dateStr => {
+                const val = parseDateValue(dateStr);
+                if (val > bestVal) {
+                    bestVal = val;
+                    bestStr = dateStr;
+                }
+            });
+        });
+    });
+    return bestStr;
+}
+
+function findFrontById(frontId) {
+    for (const cat of mapProjectData) {
+        for (const item of cat.items) {
+            if (item.id === frontId) return item;
+        }
+    }
+    return null;
+}
+
+function getChronologicalDates(front) {
+    return Array.from(new Set(front.history)).sort((a, b) => parseDateValue(a) - parseDateValue(b));
+}
+
+// ================= 3. 零卡顿单图 Canvas 视口渲染与显存回收引擎 =================
+const CanvasMapViewer = (() => {
+    const canvas = document.getElementById("mapCanvas");
+    const ctx = canvas.getContext("2d", { alpha: false });
+    const fallbackImg = document.getElementById("fallbackMapImg");
+    const viewerWindow = document.getElementById("zoomWindow");
+    const loaderEl = document.getElementById("viewerLoader");
+    const zoomResetBtn = document.getElementById("zoomResetBtn");
+    const openRawLink = document.getElementById("openRawLink");
+
+    const canUseCanvasEngine =
+        typeof createImageBitmap === "function" &&
+        typeof fetch === "function" &&
+        window.location.protocol !== "file:";
+
+    let activeController = null;
+    let currentBlob = null;
+    let currentBitmap = null;
+    let currentBitmapMaxW = 0;
+    let currentLoadToken = 0;
+
+    let scale = 1;
+    let translateX = 0;
+    let translateY = 0;
+    const MIN_SCALE = 1;
+    const MAX_SCALE = 8;
+
+    let rafId = 0;
+    let isFallbackMode = false;
+
+    function syncCanvasSize() {
+        const rect = viewerWindow.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.max(1, Math.round(rect.width * dpr));
+        const h = Math.max(1, Math.round(rect.height * dpr));
+        if (canvas.width !== w || canvas.height !== h) {
+            canvas.width = w;
+            canvas.height = h;
+        }
+    }
+
+    function scheduleRender() {
+        if (rafId) return;
+        rafId = requestAnimationFrame(() => {
+            rafId = 0;
+            renderFrame();
+        });
+    }
+
+    function renderFrame() {
+        if (isFallbackMode) {
+            fallbackImg.style.transform = `translate3d(${translateX}px, ${translateY}px, 0) scale(${scale})`;
+            updateZoomBadge();
+            return;
+        }
+        syncCanvasSize();
+        const cw = canvas.width;
+        const ch = canvas.height;
+        ctx.fillStyle = "#0b0d0e";
+        ctx.fillRect(0, 0, cw, ch);
+
+        if (!currentBitmap) return;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const iw = currentBitmap.width;
+        const ih = currentBitmap.height;
+
+        const fitScale = Math.min(cw / iw, ch / ih);
+        const drawW = iw * fitScale * scale;
+        const drawH = ih * fitScale * scale;
+        const drawX = (cw - drawW) / 2 + translateX * dpr;
+        const drawY = (ch - drawH) / 2 + translateY * dpr;
+
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(currentBitmap, drawX, drawY, drawW, drawH);
+        updateZoomBadge();
+    }
+
+    function updateZoomBadge() {
+        if (isMaxZoom) {
+            zoomResetBtn.textContent = `${Math.round(scale * 100)}% 重置`;
+            zoomResetBtn.classList.remove("hidden");
+            openRawLink.classList.remove("hidden");
+        } else {
+            zoomResetBtn.classList.add("hidden");
+            openRawLink.classList.add("hidden");
+        }
+    }
+
+    function resetTransform() {
+        scale = 1;
+        translateX = 0;
+        translateY = 0;
+        scheduleRender();
+    }
+
+    function zoomAtPoint(nextScale, clientX, clientY) {
+        const clamped = Math.max(MIN_SCALE, Math.min(MAX_SCALE, nextScale));
+        if (clamped === scale) return;
+
+        const rect = viewerWindow.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const dx = clientX - cx;
+        const dy = clientY - cy;
+        const ratio = clamped / scale;
+
+        translateX = dx - (dx - translateX) * ratio;
+        translateY = dy - (dy - translateY) * ratio;
+        scale = clamped;
+
+        if (scale === 1) {
+            translateX = 0;
+            translateY = 0;
+        }
+        scheduleRender();
+    }
+
+    function panBy(nextTx, nextTy) {
+        translateX = nextTx;
+        translateY = nextTy;
+        scheduleRender();
+    }
+
+    function getTransform() {
+        return { scale, translateX, translateY };
+    }
+
+    async function decodeBlobWithCap(blob, maxWidth) {
+        try {
+            return await createImageBitmap(blob, {
+                resizeWidth: maxWidth,
+                resizeQuality: "high"
+            });
+        } catch (_) {
+            return await createImageBitmap(blob);
+        }
+    }
+
+    function releaseBitmapOnly() {
+        if (currentBitmap) {
+            currentBitmap.close();
+            currentBitmap = null;
+            currentBitmapMaxW = 0;
+        }
+    }
+
+    function releaseAll() {
+        currentLoadToken++;
+        if (activeController) {
+            activeController.abort();
+            activeController = null;
+        }
+        if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+        }
+        releaseBitmapOnly();
+        currentBlob = null;
+        fallbackImg.removeAttribute("src");
+        fallbackImg.classList.add("hidden");
+        canvas.classList.remove("hidden");
+        canvas.width = 0;
+        canvas.height = 0;
+        loaderEl.classList.add("hidden");
+    }
+
+    async function loadMap(frontId, dateStr, wantZoomRes) {
+        const token = ++currentLoadToken;
+        if (activeController) activeController.abort();
+        const controller = new AbortController();
+        activeController = controller;
+
+        const originalUrl = getOriginalMapUrl(frontId, dateStr);
+        openRawLink.href = originalUrl;
+
+        const fetchUrl =
+            !wantZoomRes && SITE_CONFIG.usePrebuiltPreviews
+                ? getPrebuiltPreviewUrl(frontId, dateStr)
+                : originalUrl;
+
+        resetTransform();
+        loaderEl.textContent = "地图加载中...";
+        loaderEl.classList.remove("hidden");
+
+        releaseBitmapOnly();
+        currentBlob = null;
+        if (canvas.width > 0 && canvas.height > 0) {
+            ctx.fillStyle = "#0b0d0e";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        if (!canUseCanvasEngine) {
+            isFallbackMode = true;
+            canvas.classList.add("hidden");
+            fallbackImg.classList.remove("hidden");
+            fallbackImg.onload = () => {
+                if (token !== currentLoadToken) return;
+                loaderEl.classList.add("hidden");
+                scheduleRender();
+            };
+            fallbackImg.onerror = () => {
+                if (token !== currentLoadToken) return;
+                loaderEl.textContent = "地图加载失败，请检查网络连接";
+            };
+            fallbackImg.src = fetchUrl;
+            return;
+        }
+
+        isFallbackMode = false;
+        canvas.classList.remove("hidden");
+        fallbackImg.classList.add("hidden");
+
+        try {
+            const resp = await fetch(fetchUrl, { signal: controller.signal });
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            const blob = await resp.blob();
+            if (token !== currentLoadToken || controller.signal.aborted) return;
+
+            currentBlob = blob;
+            const capWidth = wantZoomRes
+                ? SITE_CONFIG.zoomMaxBitmapWidth
+                : SITE_CONFIG.normalMaxBitmapWidth;
+
+            const bmp = await decodeBlobWithCap(blob, capWidth);
+            if (token !== currentLoadToken || controller.signal.aborted) {
+                bmp.close();
+                return;
+            }
+
+            releaseBitmapOnly();
+            currentBitmap = bmp;
+            currentBitmapMaxW = capWidth;
+            loaderEl.classList.add("hidden");
+            scheduleRender();
+        } catch (err) {
+            if (err && err.name === "AbortError") return;
+            if (token !== currentLoadToken) return;
+            isFallbackMode = true;
+            canvas.classList.add("hidden");
+            fallbackImg.classList.remove("hidden");
+            fallbackImg.onload = () => {
+                if (token === currentLoadToken) loaderEl.classList.add("hidden");
+            };
+            fallbackImg.onerror = () => {
+                if (token === currentLoadToken) loaderEl.textContent = "地图加载失败";
+            };
+            fallbackImg.src = originalUrl;
+        }
+    }
+
+    async function upgradeForZoomMode(frontId, dateStr) {
+        if (isFallbackMode) {
+            scheduleRender();
+            return;
+        }
+        if (currentBitmapMaxW >= SITE_CONFIG.zoomMaxBitmapWidth) {
+            scheduleRender();
+            return;
+        }
+
+        const token = currentLoadToken;
+        if (!currentBlob || SITE_CONFIG.usePrebuiltPreviews) {
+            await loadMap(frontId, dateStr, true);
+            return;
+        }
+
+        loaderEl.textContent = "提升高清细节中...";
+        loaderEl.classList.remove("hidden");
+        try {
+            const hiBmp = await decodeBlobWithCap(currentBlob, SITE_CONFIG.zoomMaxBitmapWidth);
+            if (token !== currentLoadToken) {
+                hiBmp.close();
+                return;
+            }
+            releaseBitmapOnly();
+            currentBitmap = hiBmp;
+            currentBitmapMaxW = SITE_CONFIG.zoomMaxBitmapWidth;
+            loaderEl.classList.add("hidden");
+            scheduleRender();
+        } catch (_) {
+            loaderEl.classList.add("hidden");
+            scheduleRender();
+        }
+    }
+
+    async function downgradeFromZoomMode() {
+        resetTransform();
+        if (isFallbackMode || !currentBlob || currentBitmapMaxW <= SITE_CONFIG.normalMaxBitmapWidth) {
+            scheduleRender();
+            return;
+        }
+        const token = currentLoadToken;
+        try {
+            const normalBmp = await decodeBlobWithCap(currentBlob, SITE_CONFIG.normalMaxBitmapWidth);
+            if (token !== currentLoadToken) {
+                normalBmp.close();
+                return;
+            }
+            releaseBitmapOnly();
+            currentBitmap = normalBmp;
+            currentBitmapMaxW = SITE_CONFIG.normalMaxBitmapWidth;
+            scheduleRender();
+        } catch (_) {
+            scheduleRender();
+        }
+    }
+
+    window.addEventListener("resize", () => {
+        if (currentBitmap || isFallbackMode) scheduleRender();
+    });
+
+    return {
+        loadMap,
+        upgradeForZoomMode,
+        downgradeFromZoomMode,
+        resetTransform,
+        zoomAtPoint,
+        panBy,
+        getTransform,
+        scheduleRender,
+        releaseAll
+    };
+})();
+
+// ================= 4. 全局状态与 DOM 捕获 =================
+let currentView = "menu"; // "menu" | "detail"
+let activeFront = null;
+let activeDates = [];
+let activeMapIndex = 0;
+
+let isMaxZoom = false;
+let isPointerDown = false;
+let hasMovedDuringDrag = false;
+let dragStartX = 0, dragStartY = 0;
+let originTx = 0, originTy = 0;
+let pinchStartDist = 0;
+let pinchStartScale = 1;
+
+const topBrandHome = document.getElementById("topBrandHome");
 const liveDateEl = document.getElementById("liveDate");
-const frontTitle = document.getElementById("frontTitle");
-const mainMapViewer = document.getElementById("mainMapViewer");
-const galleryTrack = document.getElementById("galleryTrack");
-const backBtn = document.getElementById("backBtn");
-
 const crumbHome = document.getElementById("crumbHome");
 const crumbSep = document.getElementById("crumbSep");
 const crumbDetail = document.getElementById("crumbDetail");
-
-const zoomWindow = document.getElementById("zoomWindow");
-const zoomToggleBtn = document.getElementById("zoomToggleBtn");
 const siteGlobalIntro = document.getElementById("siteGlobalIntro");
 
-// ================= 3. 初始化 =================
+const gridView = document.getElementById("gridView");
+const detailView = document.getElementById("detailView");
+const frontTitle = document.getElementById("frontTitle");
+const mapMetaBadge = document.getElementById("mapMetaBadge");
+const galleryTrack = document.getElementById("galleryTrack");
+const backBtn = document.getElementById("backBtn");
+const prevMapBtn = document.getElementById("prevMap");
+const nextMapBtn = document.getElementById("nextMap");
+const zoomWindow = document.getElementById("zoomWindow");
+const zoomToggleBtn = document.getElementById("zoomToggleBtn");
+const zoomResetBtn = document.getElementById("zoomResetBtn");
+
+// ================= 5. 初始化与 Hash 路由（支持 #/menu <-> #/detail/<id>/<date>） =================
 function init() {
-    const today = new Date();
-    liveDateEl.textContent = `${today.getFullYear()}年${today.getMonth() + 1}月${today.getDate()}日`;
-    renderGridHome();
+    const latestDate = getLatestUpdateDate();
+    liveDateEl.textContent = latestDate ? `更新至 ${formatChineseDate(latestDate)}` : "地图库";
+
+    renderGridOverviewOnce();
     setupEventListeners();
+    handleRouteFromHash();
 }
 
-// ================= 4. 渲染主网格（完美整合分类简介排版） =================
-function renderGridHome() {
-    gridView.innerHTML = "";
-    siteGlobalIntro.classList.remove("hidden"); // 显示主页全局公告栏
+function navigateHash(hashStr) {
+    if (window.location.hash !== hashStr) {
+        window.location.hash = hashStr;
+    } else {
+        handleRouteFromHash();
+    }
+}
+
+function handleRouteFromHash() {
+    const raw = window.location.hash.replace(/^#\/?/, "");
+    if (!raw || raw === "menu") {
+        showOverviewView(false);
+        return;
+    }
+    const parts = raw.split("/").map(decodeURIComponent);
+    if (parts[0] === "detail" && parts[1]) {
+        const front = findFrontById(parts[1]);
+        if (front) {
+            showDetailView(front, parts[2] || null, false);
+            return;
+        }
+    }
+    showOverviewView(false);
+}
+
+// ================= 6. 总览 / 详情视图切换 =================
+function showOverviewView(syncHash = true) {
+    if (isMaxZoom) setMaxZoomMode(false);
+    // 离开详情页立刻释放地图位图与 Blob 内存
+    CanvasMapViewer.releaseAll();
+
+    currentView = "menu";
+    activeFront = null;
+    activeDates = [];
+
+    detailView.classList.add("hidden");
+    gridView.classList.remove("hidden");
+    siteGlobalIntro.classList.remove("hidden");
+
     crumbHome.classList.add("active");
     crumbSep.classList.add("hidden");
     crumbDetail.classList.add("hidden");
 
-    mapProjectData.forEach(catBlock => {
-        const catSection = document.createElement("section");
-        catSection.className = "category-section";
-
-        // 创建复合分类文本组容器
-        const headerGroup = document.createElement("div");
-        headerGroup.className = "category-header-group";
-
-        // 分类标题
-        const catTitle = document.createElement("h2");
-        catTitle.className = "category-title";
-        catTitle.textContent = catBlock.category;
-        headerGroup.appendChild(catTitle);
-
-        // 分类简介 (灰色偏白)
-        const catDesc = document.createElement("div");
-        catDesc.className = "category-desc";
-        catDesc.textContent = catBlock.desc;
-        headerGroup.appendChild(catDesc);
-
-        catSection.appendChild(headerGroup);
-
-        // 文件夹网格流
-        const catGrid = document.createElement("div");
-        catGrid.className = "category-grid";
-
-        catBlock.items.forEach(front => {
-            const card = document.createElement("div");
-            card.className = "front-card";
-            const coverImgPath = front.history.length > 0 ? `maps/${front.id}/${front.history[0]}.jpeg` : "";
-
-            card.innerHTML = `
-                <div class="card-thumb-wp">
-                    <img src="${coverImgPath}" alt="${front.name}" onerror="this.src='https://placehold.co/600x400/111416/8a949d?text=%E6%9A%82%E6%97%A0%E5%9C%B0%E5%9B%BE'">
-                </div>
-                <div class="card-info">
-                    <h3>${front.name}</h3>
-                    <p>${front.desc}</p>
-                </div>
-            `;
-            card.addEventListener("click", () => enterDetailView(front));
-            catGrid.appendChild(card);
-        });
-
-        catSection.appendChild(catGrid);
-        gridView.appendChild(catSection);
-    });
+    document.title = "D.Kaufman的地图库";
+    if (syncHash) navigateHash("#/menu");
 }
 
-// ================= 5. 进入详情页 =================
-function enterDetailView(front) {
+function showDetailView(front, targetDate = null, syncHash = true) {
+    const isSameFront = activeFront && activeFront.id === front.id && currentView === "detail";
+    currentView = "detail";
     activeFront = front;
-    activeMapIndex = 0; 
+    activeDates = getChronologicalDates(front);
+
+    if (targetDate) {
+        const idx = activeDates.indexOf(targetDate);
+        activeMapIndex = idx >= 0 ? idx : Math.max(0, activeDates.length - 1);
+    } else {
+        activeMapIndex = Math.max(0, activeDates.length - 1);
+    }
 
     gridView.classList.add("hidden");
-    siteGlobalIntro.classList.add("hidden"); // 切换时隐去网页全局简介栏
+    siteGlobalIntro.classList.add("hidden");
     detailView.classList.remove("hidden");
 
     crumbHome.classList.remove("active");
@@ -273,144 +683,352 @@ function enterDetailView(front) {
     crumbDetail.classList.add("active");
 
     frontTitle.textContent = front.name;
-    updateLightboxAndGallery();
+
+    if (!isSameFront) {
+        buildTimelineOnce();
+    }
+    selectMapByIndex(activeMapIndex, syncHash);
 }
 
-// ================= 6. 核心渲染大图 =================
-function updateLightboxAndGallery() {
-    if (!activeFront || activeFront.history.length === 0) return;
+// ================= 7. 总览页渲染（不打开具体地图绝不请求大图） =================
+function renderGridOverviewOnce() {
+    gridView.innerHTML = "";
 
-    const currentMapName = activeFront.history[activeMapIndex];
-    mainMapViewer.src = `maps/${activeFront.id}/${currentMapName}.jpeg`;
-    
-    resetZoomEngine();
+    mapProjectData.forEach(catBlock => {
+        const catSection = document.createElement("section");
+        catSection.className = "category-section";
 
-    galleryTrack.innerHTML = "";
-    activeFront.history.forEach((mapName, index) => {
-        const thumb = document.createElement("div");
-        thumb.className = `thumb-item ${index === activeMapIndex ? 'active' : ''}`;
-        thumb.innerHTML = `<img src="maps/${activeFront.id}/${mapName}.jpeg" onerror="this.parentNode.style.display='none';">`;
-        
-        thumb.addEventListener("click", () => {
-            activeMapIndex = index;
-            updateLightboxAndGallery();
+        const headerGroup = document.createElement("div");
+        headerGroup.className = "category-header-group";
+
+        const catTitle = document.createElement("h2");
+        catTitle.className = "category-title";
+        catTitle.textContent = catBlock.category;
+        headerGroup.appendChild(catTitle);
+
+        const catDesc = document.createElement("div");
+        catDesc.className = "category-desc";
+        catDesc.textContent = catBlock.desc;
+        headerGroup.appendChild(catDesc);
+
+        catSection.appendChild(headerGroup);
+
+        const catGrid = document.createElement("div");
+        catGrid.className = "category-grid";
+
+        catBlock.items.forEach(front => {
+            const card = document.createElement("div");
+            card.className = "front-card";
+            const chronoDates = getChronologicalDates(front);
+            const latestDate = chronoDates.length > 0 ? chronoDates[chronoDates.length - 1] : "—";
+
+            const thumbWp = document.createElement("div");
+            thumbWp.className = "card-thumb-wp";
+
+            if (SITE_CONFIG.usePrebuiltThumbs && latestDate !== "—") {
+                const img = document.createElement("img");
+                img.src = getPrebuiltThumbUrl(front.id, latestDate);
+                img.alt = front.name;
+                img.loading = "lazy";
+                img.decoding = "async";
+                thumbWp.appendChild(img);
+            } else {
+                const cover = document.createElement("div");
+                cover.className = "card-light-cover";
+                cover.innerHTML = `
+                    <div class="light-cover-top">
+                        <span class="light-cover-code">${front.id.toUpperCase()}</span>
+                        <span class="light-cover-count">共 ${chronoDates.length} 期</span>
+                    </div>
+                    <div class="light-cover-center">${front.name}</div>
+                    <div class="light-cover-bottom">
+                        <span>最新：${latestDate}</span>
+                        <span class="open-cue">点击加载地图 →</span>
+                    </div>
+                `;
+                thumbWp.appendChild(cover);
+            }
+
+            const info = document.createElement("div");
+            info.className = "card-info";
+            const h3 = document.createElement("h3");
+            h3.textContent = front.name;
+            const p = document.createElement("p");
+            p.textContent = front.desc;
+            info.appendChild(h3);
+            info.appendChild(p);
+
+            card.appendChild(thumbWp);
+            card.appendChild(info);
+            card.addEventListener("click", () => showDetailView(front, null, true));
+            catGrid.appendChild(card);
         });
-        galleryTrack.appendChild(thumb);
+
+        catSection.appendChild(catGrid);
+        gridView.appendChild(catSection);
     });
 }
 
-// ================= 7. 物理缩放与位置重置引擎 =================
-function resetZoomEngine() {
-    scale = 1;
-    translateX = 0;
-    translateY = 0;
-    mainMapViewer.style.transform = `translate(0px, 0px) scale(1)`;
+// ================= 8. 详情页时间轴（零后台大图预加载） =================
+function buildTimelineOnce() {
+    galleryTrack.innerHTML = "";
+
+    activeDates.forEach((dateStr, index) => {
+        if (SITE_CONFIG.usePrebuiltThumbs) {
+            const thumb = document.createElement("div");
+            thumb.className = "thumb-item";
+            thumb.dataset.index = String(index);
+            thumb.title = dateStr;
+
+            const img = document.createElement("img");
+            img.src = getPrebuiltThumbUrl(activeFront.id, dateStr);
+            img.alt = `${activeFront.name} ${dateStr}`;
+            img.loading = "lazy";
+            img.decoding = "async";
+
+            const label = document.createElement("span");
+            label.className = "thumb-date-label";
+            label.textContent = dateStr;
+
+            thumb.appendChild(img);
+            thumb.appendChild(label);
+            thumb.addEventListener("click", () => selectMapByIndex(index, true));
+            galleryTrack.appendChild(thumb);
+        } else {
+            const pill = document.createElement("button");
+            pill.type = "button";
+            pill.className = "date-pill-item";
+            pill.dataset.index = String(index);
+            pill.innerHTML = `
+                <span class="pill-idx">#${String(index + 1).padStart(2, "0")}</span>
+                <span class="pill-date">${dateStr}</span>
+            `;
+            pill.addEventListener("click", () => selectMapByIndex(index, true));
+            galleryTrack.appendChild(pill);
+        }
+    });
 }
 
-function updateTransformMatrix() {
-    mainMapViewer.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+function selectMapByIndex(index, syncHash = true) {
+    if (!activeFront || activeDates.length === 0) return;
+    const clamped = Math.max(0, Math.min(activeDates.length - 1, index));
+    activeMapIndex = clamped;
+
+    const currentDate = activeDates[activeMapIndex];
+    mapMetaBadge.textContent = `${currentDate}  ·  ${activeMapIndex + 1} / ${activeDates.length}`;
+    document.title = `${activeFront.name} (${currentDate}) - D.Kaufman的地图库`;
+
+    prevMapBtn.disabled = activeMapIndex <= 0;
+    nextMapBtn.disabled = activeMapIndex >= activeDates.length - 1;
+
+    const items = galleryTrack.children;
+    for (let i = 0; i < items.length; i++) {
+        const isActive = i === activeMapIndex;
+        items[i].classList.toggle("active", isActive);
+        if (isActive) {
+            items[i].scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+        }
+    }
+
+    CanvasMapViewer.loadMap(activeFront.id, currentDate, isMaxZoom);
+
+    if (syncHash) {
+        const targetHash = `#/detail/${encodeURIComponent(activeFront.id)}/${encodeURIComponent(currentDate)}`;
+        if (window.location.hash !== targetHash) {
+            window.location.hash = targetHash;
+        }
+    }
 }
 
-// ================= 8. 展开 / 取消放大核心逻辑切换 =================
-function toggleMaxZoomMode() {
-    isMaxZoom = !isMaxZoom;
-    
+// ================= 9. 放大模式切换 =================
+function setMaxZoomMode(enable) {
+    if (isMaxZoom === enable) return;
+    isMaxZoom = enable;
+
     if (isMaxZoom) {
         document.body.classList.add("max-zoom-mode");
         zoomWindow.classList.add("zoom-window-active");
-        zoomToggleBtn.textContent = "❌ 取消放大";
-        
-        // 全画幅彻底隐藏所有多余的屏幕模块
+        zoomToggleBtn.textContent = "❌ 取消放大 (Esc)";
+
         document.getElementById("topBar").classList.add("hidden");
         document.getElementById("wrapperHeaderZone").classList.add("hidden");
         document.getElementById("controlHeader").classList.add("hidden");
         document.getElementById("galleryWrapper").classList.add("hidden");
+
+        if (activeFront) {
+            CanvasMapViewer.upgradeForZoomMode(activeFront.id, activeDates[activeMapIndex]);
+        }
     } else {
         document.body.classList.remove("max-zoom-mode");
-        zoomWindow.classList.remove("zoom-window-active");
+        zoomWindow.classList.remove("zoom-window-active", "is-dragging");
         zoomToggleBtn.textContent = "🔍 点击放大";
-        
+
         document.getElementById("topBar").classList.remove("hidden");
         document.getElementById("wrapperHeaderZone").classList.remove("hidden");
         document.getElementById("controlHeader").classList.remove("hidden");
         document.getElementById("galleryWrapper").classList.remove("hidden");
-        
-        resetZoomEngine();
+
+        CanvasMapViewer.downgradeFromZoomMode();
     }
 }
 
-function returnToHome() {
-    if (isMaxZoom) toggleMaxZoomMode();
-    detailView.classList.add("hidden");
-    gridView.classList.remove("hidden");
-    activeFront = null;
-    renderGridHome();
-}
-
-// ================= 9. 手势控制监听 =================
+// ================= 10. 事件监听绑定 =================
 function setupEventListeners() {
-    backBtn.addEventListener("click", returnToHome);
-    crumbHome.addEventListener("click", returnToHome);
+    window.addEventListener("hashchange", handleRouteFromHash);
 
-    document.getElementById("prevMap").addEventListener("click", (e) => {
-        e.stopPropagation();
-        if (activeFront && activeMapIndex < activeFront.history.length - 1) {
-            activeMapIndex++;
-            updateLightboxAndGallery();
+    topBrandHome.addEventListener("click", () => showOverviewView(true));
+    crumbHome.addEventListener("click", () => showOverviewView(true));
+    crumbHome.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            showOverviewView(true);
         }
     });
+    backBtn.addEventListener("click", () => showOverviewView(true));
 
-    document.getElementById("nextMap").addEventListener("click", (e) => {
+    prevMapBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        if (activeFront && activeMapIndex > 0) {
-            activeMapIndex--;
-            updateLightboxAndGallery();
-        }
+        if (activeFront && activeMapIndex > 0) selectMapByIndex(activeMapIndex - 1, true);
+    });
+    nextMapBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (activeFront && activeMapIndex < activeDates.length - 1) selectMapByIndex(activeMapIndex + 1, true);
+    });
+
+    zoomToggleBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setMaxZoomMode(!isMaxZoom);
+    });
+    zoomResetBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        CanvasMapViewer.resetTransform();
     });
 
     zoomWindow.addEventListener("click", (e) => {
-        if (e.target.classList.contains('arrow-btn')) return;
-        if (!isDragging) {
-            toggleMaxZoomMode();
+        if (e.target.closest(".zoom-controls-group") || e.target.closest(".arrow-btn")) return;
+        if (!isMaxZoom && !hasMovedDuringDrag) {
+            setMaxZoomMode(true);
+        }
+    });
+
+    zoomWindow.addEventListener("dblclick", (e) => {
+        if (!isMaxZoom || e.target.closest(".zoom-controls-group")) return;
+        const { scale } = CanvasMapViewer.getTransform();
+        if (scale > 1.05) {
+            CanvasMapViewer.resetTransform();
+        } else {
+            CanvasMapViewer.zoomAtPoint(2.5, e.clientX, e.clientY);
         }
     });
 
     zoomWindow.addEventListener("wheel", (e) => {
         if (!isMaxZoom) return;
-        e.preventDefault(); 
-        const zoomFactor = 0.15;
-        if (e.deltaY < 0) {
-            scale += zoomFactor; 
-        } else {
-            scale = Math.max(0.5, scale - zoomFactor); 
-        }
-        updateTransformMatrix();
+        e.preventDefault();
+        const { scale } = CanvasMapViewer.getTransform();
+        const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+        CanvasMapViewer.zoomAtPoint(scale * factor, e.clientX, e.clientY);
     }, { passive: false });
 
     zoomWindow.addEventListener("mousedown", (e) => {
-        if (!isMaxZoom) return;
-        isDragging = true;
-        zoomWindow.style.cursor = "grabbing";
-        startX = e.clientX - translateX;
-        startY = e.clientY - translateY;
+        if (!isMaxZoom || e.button !== 0 || e.target.closest(".zoom-controls-group")) return;
+        const { translateX, translateY } = CanvasMapViewer.getTransform();
+        isPointerDown = true;
+        hasMovedDuringDrag = false;
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+        originTx = translateX;
+        originTy = translateY;
+        zoomWindow.classList.add("is-dragging");
     });
 
     window.addEventListener("mousemove", (e) => {
-        if (!isDragging || !isMaxZoom) return;
-        translateX = e.clientX - startX;
-        translateY = e.clientY - startY;
-        updateTransformMatrix();
+        if (!isPointerDown || !isMaxZoom) return;
+        const dx = e.clientX - dragStartX;
+        const dy = e.clientY - dragStartY;
+        if (Math.hypot(dx, dy) > 5) hasMovedDuringDrag = true;
+        CanvasMapViewer.panBy(originTx + dx, originTy + dy);
     });
 
     window.addEventListener("mouseup", () => {
-        if (isDragging) {
-            setTimeout(() => { isDragging = false; }, 50);
-            zoomWindow.style.cursor = "move";
+        if (!isPointerDown) return;
+        isPointerDown = false;
+        zoomWindow.classList.remove("is-dragging");
+        setTimeout(() => { hasMovedDuringDrag = false; }, 0);
+    });
+
+    zoomWindow.addEventListener("touchstart", (e) => {
+        if (!isMaxZoom) return;
+        if (e.touches.length === 1) {
+            const { translateX, translateY } = CanvasMapViewer.getTransform();
+            isPointerDown = true;
+            dragStartX = e.touches[0].clientX;
+            dragStartY = e.touches[0].clientY;
+            originTx = translateX;
+            originTy = translateY;
+            zoomWindow.classList.add("is-dragging");
+        } else if (e.touches.length === 2) {
+            isPointerDown = false;
+            pinchStartDist = Math.hypot(
+                e.touches[0].clientX - e.touches[1].clientX,
+                e.touches[0].clientY - e.touches[1].clientY
+            );
+            pinchStartScale = CanvasMapViewer.getTransform().scale;
+        }
+    }, { passive: true });
+
+    zoomWindow.addEventListener("touchmove", (e) => {
+        if (!isMaxZoom) return;
+        if (e.touches.length === 1 && isPointerDown) {
+            e.preventDefault();
+            CanvasMapViewer.panBy(
+                originTx + (e.touches[0].clientX - dragStartX),
+                originTy + (e.touches[0].clientY - dragStartY)
+            );
+        } else if (e.touches.length === 2 && pinchStartDist > 0) {
+            e.preventDefault();
+            const dist = Math.hypot(
+                e.touches[0].clientX - e.touches[1].clientX,
+                e.touches[0].clientY - e.touches[1].clientY
+            );
+            const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+            const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+            CanvasMapViewer.zoomAtPoint(pinchStartScale * (dist / pinchStartDist), midX, midY);
+        }
+    }, { passive: false });
+
+    zoomWindow.addEventListener("touchend", () => {
+        isPointerDown = false;
+        pinchStartDist = 0;
+        zoomWindow.classList.remove("is-dragging");
+    });
+
+    window.addEventListener("keydown", (e) => {
+        if (currentView !== "detail" || !activeFront) return;
+        if (e.key === "Escape" && isMaxZoom) {
+            setMaxZoomMode(false);
+        } else if (e.key === "ArrowLeft" && activeMapIndex > 0) {
+            selectMapByIndex(activeMapIndex - 1, true);
+        } else if (e.key === "ArrowRight" && activeMapIndex < activeDates.length - 1) {
+            selectMapByIndex(activeMapIndex + 1, true);
+        } else if (isMaxZoom && (e.key === "+" || e.key === "=")) {
+            const rect = zoomWindow.getBoundingClientRect();
+            const { scale } = CanvasMapViewer.getTransform();
+            CanvasMapViewer.zoomAtPoint(scale * 1.25, rect.left + rect.width / 2, rect.top + rect.height / 2);
+        } else if (isMaxZoom && e.key === "-") {
+            const rect = zoomWindow.getBoundingClientRect();
+            const { scale } = CanvasMapViewer.getTransform();
+            CanvasMapViewer.zoomAtPoint(scale / 1.25, rect.left + rect.width / 2, rect.top + rect.height / 2);
+        } else if (isMaxZoom && e.key === "0") {
+            CanvasMapViewer.resetTransform();
         }
     });
 
-    document.getElementById("scrollLeft").addEventListener("click", () => galleryTrack.scrollLeft -= 150);
-    document.getElementById("scrollRight").addEventListener("click", () => galleryTrack.scrollLeft += 150);
+    document.getElementById("scrollLeft").addEventListener("click", () => {
+        galleryTrack.scrollLeft -= 260;
+    });
+    document.getElementById("scrollRight").addEventListener("click", () => {
+        galleryTrack.scrollLeft += 260;
+    });
 }
 
 window.addEventListener("DOMContentLoaded", init);

@@ -9,8 +9,8 @@
 <body>
 
     <header class="top-bar" id="topBar">
-        <div class="top-brand">
-            <img src="image/D_Kaufman.png" alt="Avatar" class="user-avatar">
+        <div class="top-brand" id="topBrandHome" title="返回总览">
+            <img src="image/D_Kaufman.png" alt="D.Kaufman Avatar" class="user-avatar" id="avatarImg" decoding="async">
             <div class="title-meta-group">
                 <h1 class="site-title">
                     <span class="title-en">Dora.Kaufman</span>
@@ -21,10 +21,10 @@
         </div>
         
         <div class="header-links-group">
-            <a href="https://kalyna.homes/" target="_blank" class="nav-link-rect link-kalyna">
+            <a href="https://kalyna.homes/" target="_blank" rel="noopener noreferrer" class="nav-link-rect link-kalyna">
                 Kalyna OSINT ↗
             </a>
-            <a href="https://www.zhihu.com/people/dick-80-60" target="_blank" class="nav-link-rect link-zhihu">
+            <a href="https://www.zhihu.com/people/dick-80-60" target="_blank" rel="noopener noreferrer" class="nav-link-rect link-zhihu">
                 知乎：@D.Kaufman ↗
             </a>
         </div>
@@ -33,52 +33,58 @@
     <div class="wrapper">
         
         <div class="wrapper-header-zone" id="wrapperHeaderZone">
-            <div class="breadcrumb" id="breadcrumb">
-                <span class="crumb-item active" id="crumbHome">总览</span>
+            <nav class="breadcrumb" id="breadcrumb" aria-label="面包屑导航">
+                <span class="crumb-item active" id="crumbHome" role="button" tabindex="0">总览</span>
                 <span class="crumb-separator hidden" id="crumbSep">&gt;</span>
                 <span class="crumb-item hidden" id="crumbDetail">分类名称</span>
-            </div>
+            </nav>
 
             <div class="logo-white-plate" id="logoPlate">
-                <img src="image/kalyna OSINT.png" alt="Kalyna Logo" class="static-yellow-box-logo">
+                <img src="image/kalyna OSINT.png" alt="Kalyna OSINT Logo" class="static-yellow-box-logo" id="logoImg" decoding="async">
             </div>
         </div>
 
         <div class="site-global-intro" id="siteGlobalIntro">
-              这里是D.Kaufman的地图作品展示网页，主要展示2025年9月以来俄乌战争相关的细致化地图作品。由于地图数据的庞杂性和符号系统的难处理性，相关内容无法在可操作的网页地图上完整显示，因此以图片形式展示。本地图集的最大特点是展示了俄乌战争中双方前线部队的兵力密度，其分析原理并不复杂，但众多OSINT分析师从未进行相关分析，其具体细节图可在下方查看。若各位觉得网站不错，不妨多多转发。  更多内容请关注知乎账户@D.kaufman和Kalyna OSINT(B站知乎同名)。
-               
+            这里是D.Kaufman的地图作品展示网页，主要展示2025年9月以来俄乌战争相关的细致化地图作品。由于地图数据的庞杂性和符号系统的难处理性，相关内容无法在可操作的网页地图上完整显示，因此以图片形式展示。本地图集的最大特点是展示了俄乌战争中双方前线部队的兵力密度，其分析原理并不复杂，但众多OSINT分析师从未进行相关分析，其具体细节图可在下方查看。若各位觉得网站不错，不妨多多转发。更多内容请关注知乎账户@D.kaufman和Kalyna OSINT(B站知乎同名)。
         </div>
         
-        <main class="grid-view" id="gridView">
-            </main>
+        <main id="appMain">
+            <section class="grid-view" id="gridView" aria-label="地图分类总览"></section>
 
-        <main class="detail-view hidden" id="detailView">
-            
-            <div class="control-header" id="controlHeader">
-                <button class="back-btn" id="backBtn">← 返回总览</button>
-                <div class="title-with-logo-wp">
-                    <h2 class="current-front-title" id="frontTitle">分类名称</h2>
-                </div>
-            </div>
-
-            <div class="main-lightbox" id="mainLightbox">
-                <button class="arrow-btn left" id="prevMap">‹</button>
+            <section class="detail-view hidden" id="detailView" aria-label="地图详情查看器">
                 
-                <div class="viewer-window" id="zoomWindow">
-                    <img id="mainMapViewer" src="" alt="地图加载中..." draggable="false">
-                    <div class="zoom-hint-tag" id="zoomToggleBtn">🔍 点击放大</div>
-                </div>
-                
-                <button class="arrow-btn right" id="nextMap">›</button>
-            </div>
-
-            <div class="gallery-timeline-wrapper" id="galleryWrapper">
-                <button class="gallery-scroll-btn" id="scrollLeft">‹</button>
-                <div class="gallery-track" id="galleryTrack">
+                <div class="control-header" id="controlHeader">
+                    <button type="button" class="back-btn" id="backBtn">← 返回总览</button>
+                    <div class="title-with-logo-wp">
+                        <h2 class="current-front-title" id="frontTitle">分类名称</h2>
+                        <span class="map-meta-badge" id="mapMetaBadge"></span>
                     </div>
-                <button class="gallery-scroll-btn" id="scrollRight">›</button>
-            </div>
+                </div>
 
+                <div class="main-lightbox" id="mainLightbox">
+                    <button type="button" class="arrow-btn left" id="prevMap" aria-label="上一期（更早）地图" title="上一期（更早）[←]">‹</button>
+                    
+                    <div class="viewer-window" id="zoomWindow">
+                        <canvas id="mapCanvas" class="map-canvas"></canvas>
+                        <img id="fallbackMapImg" class="fallback-map-img hidden" src="" alt="地图预览" draggable="false" decoding="async">
+                        <div class="viewer-loader hidden" id="viewerLoader">地图加载中...</div>
+                        <div class="zoom-controls-group">
+                            <a class="zoom-hint-tag zoom-raw-link hidden" id="openRawLink" href="#" target="_blank" rel="noopener noreferrer" title="在新标签页打开原始未缩放 JPEG">原图 ↗</a>
+                            <button type="button" class="zoom-hint-tag hidden" id="zoomResetBtn" title="重置缩放 [0]">100% 重置</button>
+                            <button type="button" class="zoom-hint-tag" id="zoomToggleBtn">🔍 点击放大</button>
+                        </div>
+                    </div>
+                    
+                    <button type="button" class="arrow-btn right" id="nextMap" aria-label="下一期（更新）地图" title="下一期（更新）[→]">›</button>
+                </div>
+
+                <div class="gallery-timeline-wrapper" id="galleryWrapper">
+                    <button type="button" class="gallery-scroll-btn" id="scrollLeft" aria-label="时间轴向左滚动">‹</button>
+                    <div class="gallery-track" id="galleryTrack"></div>
+                    <button type="button" class="gallery-scroll-btn" id="scrollRight" aria-label="时间轴向右滚动">›</button>
+                </div>
+
+            </section>
         </main>
     </div>
 
