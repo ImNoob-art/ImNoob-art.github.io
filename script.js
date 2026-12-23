@@ -725,29 +725,13 @@ function renderGridOverviewOnce() {
             const thumbWp = document.createElement("div");
             thumbWp.className = "card-thumb-wp";
 
-            if (SITE_CONFIG.usePrebuiltThumbs && latestDate !== "—") {
-                const img = document.createElement("img");
-                img.src = getPrebuiltThumbUrl(front.id, latestDate);
-                img.alt = front.name;
-                img.loading = "lazy";
-                img.decoding = "async";
-                thumbWp.appendChild(img);
-            } else {
-                const cover = document.createElement("div");
-                cover.className = "card-light-cover";
-                cover.innerHTML = `
-                    <div class="light-cover-top">
-                        <span class="light-cover-code">${front.id.toUpperCase()}</span>
-                        <span class="light-cover-count">共 ${chronoDates.length} 期</span>
-                    </div>
-                    <div class="light-cover-center">${front.name}</div>
-                    <div class="light-cover-bottom">
-                        <span>最新：${latestDate}</span>
-                        <span class="open-cue">点击加载地图 →</span>
-                    </div>
-                `;
-                thumbWp.appendChild(cover);
-            }
+            // 使用预先压缩好的超轻量 WebP 封面（18 张总计仅 0.89MB，完全恢复原站纯净真实地图封面样式）
+            const img = document.createElement("img");
+            img.src = `thumbs/covers/${front.id}.webp`;
+            img.alt = front.name;
+            img.loading = "lazy";
+            img.decoding = "async";
+            thumbWp.appendChild(img);
 
             const info = document.createElement("div");
             info.className = "card-info";
