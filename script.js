@@ -696,7 +696,7 @@ function showDensityView(syncHash = true) {
     crumbDetail.textContent = "兵力密度/兵力热力图";
     crumbDetail.classList.add("active");
 
-    document.title = "兵力密度 · 2.5D 态势沙盘 - D.Kaufman的地图库";
+    document.title = "兵力密度 · 2.5D 展示 - D.Kaufman的地图库";
     if (window.Density25DViewer && density25dMount) {
         window.Density25DViewer.mount(density25dMount);
     }
@@ -797,8 +797,8 @@ function renderGridOverviewOnce() {
             const entryCard = createFrontCardEl({
                 id: "density_25d_entry",
                 coverSrc: "thumbs/covers/density_25d_entry.webp",
-                name: "兵力密度 2.5D 态势沙盘与图集",
-                desc: "内置可缩放交互 2.5D 俄乌兵力密度沙盘（ESRI LULC + DEM 地形 + 晨光柱影），并包含下方全部 6 组历史网格热力图集。"
+                name: "兵力密度 2.5D 展示与图集",
+                desc: "2.5D 俄乌兵力密度显示沙盘（ESRI LULC + DEM 地形 底图），并包含兵力密度图集。"
             }, () => showDensityView(true));
             catGrid.appendChild(entryCard);
 
