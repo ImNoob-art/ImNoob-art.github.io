@@ -552,3 +552,276 @@ body.max-zoom-mode .viewer-window { height: 100vh; border-radius: 0; }
         font-size: 24px;
     }
 }
+
+/* ================= 兵力密度 2.5D 交互专题页 (#/density) ================= */
+.density-view {
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+}
+.density-folders-section {
+    margin-bottom: 12px;
+}
+
+/* 地图容器与内部全部 HUD 栏采用无外框 90° 尖角矩形 */
+.density-map-frame {
+    position: relative;
+    width: 100%;
+    height: clamp(500px, 68vh, 760px);
+    background-color: #111418;
+    border: none;
+    border-radius: 0;
+    overflow: hidden;
+    user-select: none;
+}
+.d25-stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    background-color: #111418;
+}
+.d25-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    touch-action: none;
+}
+.d25-canvas:active { cursor: grabbing; }
+
+.d25-loader {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15, 18, 23, 0.85);
+    color: #e6edf4;
+    font-size: 14px;
+    z-index: 12;
+}
+
+/* 右上角：左侧橙色竖条 + 无边框深色尖角矩形比例栏 */
+.d25-hud-ratio {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 16px 8px 10px;
+    background: rgba(14, 19, 25, 0.88);
+    border: none;
+    border-radius: 0;
+}
+.d25-ratio-accent {
+    width: 4px;
+    height: 22px;
+    background: #FF6100;
+    display: inline-block;
+    flex-shrink: 0;
+}
+.d25-ratio-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: #dce6f0;
+}
+.d25-ratio-val {
+    font-family: Consolas, "Bahnschrift", monospace;
+    font-size: 19px;
+    font-weight: 700;
+    color: #54f292;
+    letter-spacing: 0.03em;
+}
+
+/* 左下角组合区（统一右上角深色+左侧橙条风格）：竖直色阶图例 + 右侧下方国旗拨动开关 */
+.d25-bottom-left-cluster {
+    position: absolute;
+    left: 14px;
+    bottom: 14px;
+    z-index: 6;
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+}
+.d25-hud-legend {
+    padding: 10px 13px 11px 10px;
+    background: rgba(14, 19, 25, 0.88);
+    border: none;
+    border-radius: 0;
+    color: #dce6f0;
+}
+.d25-legend-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 9px;
+}
+.d25-legend-accent {
+    width: 4px;
+    height: 15px;
+    background: #FF6100;
+    display: inline-block;
+    flex-shrink: 0;
+}
+.d25-legend-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #dce6f0;
+    white-space: nowrap;
+}
+.d25-legend-body {
+    display: flex;
+    align-items: stretch;
+    gap: 9px;
+    padding-left: 4px;
+}
+.d25-legend-bar {
+    width: 14px;
+    height: 128px;
+    border: none;
+    border-radius: 0;
+    flex-shrink: 0;
+}
+.d25-legend-ticks {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 600;
+    color: #c4d2e0;
+    line-height: 1;
+}
+
+/* 紧邻竖直图例右侧下方：俄军 / 乌军 合并左右拨动国旗开关（统一深色橙条风格） */
+.d25-switch-dock {
+    padding: 8px 14px 8px 10px;
+    background: rgba(14, 19, 25, 0.88);
+    border: none;
+    border-radius: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.d25-sw-side {
+    background: none;
+    border: none;
+    padding: 2px 2px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #8c9fb2;
+    cursor: pointer;
+    transition: color 0.2s ease;
+}
+.d25-sw-side:hover { color: #dce6f0; }
+.d25-sw-side.is-active { color: #ffffff; }
+.d25-sw-track {
+    position: relative;
+    width: 64px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    overflow: hidden;
+    cursor: pointer;
+    flex-shrink: 0;
+    background: #1e2630;
+    touch-action: none;
+}
+.d25-sw-flag {
+    position: absolute;
+    inset: 0;
+    transition: opacity 0.24s ease;
+}
+.d25-sw-flag-ru {
+    background: linear-gradient(180deg, #FFFFFF 0%, #FFFFFF 33.33%, #0039A6 33.33%, #0039A6 66.66%, #D52B1E 66.66%, #D52B1E 100%);
+    opacity: 0;
+}
+.d25-sw-flag-ua {
+    background: linear-gradient(180deg, #0057B7 0%, #0057B7 50%, #FFD700 50%, #FFD700 100%);
+    opacity: 0;
+}
+.d25-sw-track.is-ru .d25-sw-flag-ru { opacity: 1; }
+.d25-sw-track.is-ua .d25-sw-flag-ua { opacity: 1; }
+.d25-sw-veil {
+    position: absolute;
+    inset: 0;
+    background: rgba(152, 160, 170, 0.36);
+    pointer-events: none;
+}
+.d25-sw-knob {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #f4f7fa;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+}
+.d25-sw-track.is-ua .d25-sw-knob {
+    transform: translateX(36px);
+}
+
+/* 右下角：三个图层显示开关（云层 / 边界 / 邻国阴影，统一深色+左侧橙条风格） */
+.d25-layer-dock {
+    position: absolute;
+    right: 14px;
+    bottom: 14px;
+    z-index: 6;
+    padding: 7px 10px;
+    background: rgba(14, 19, 25, 0.88);
+    border: none;
+    border-radius: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+.d25-layer-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 0;
+    background: #141c25;
+    color: #7e92a6;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.16s ease, color 0.16s ease;
+}
+.d25-layer-btn:hover {
+    background: #1c2734;
+    color: #dce6f0;
+}
+.d25-layer-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #4a5866;
+    transition: background-color 0.16s ease;
+}
+.d25-layer-btn.is-on {
+    background: #1c2836;
+    color: #f2f7fc;
+}
+.d25-layer-btn.is-on .d25-layer-dot {
+    background: #FF6100;
+}
+
+@media (max-width: 860px) {
+    .density-map-frame { height: 60vh; min-height: 420px; }
+    .d25-bottom-left-cluster { left: 8px; bottom: 8px; gap: 6px; }
+    .d25-hud-legend { display: none; }
+    .d25-switch-dock { padding: 6px 10px 6px 8px; gap: 8px; }
+    .d25-sw-track { width: 56px; height: 24px; }
+    .d25-sw-knob { width: 18px; height: 18px; }
+    .d25-sw-track.is-ua .d25-sw-knob { transform: translateX(32px); }
+    .d25-layer-dock { right: 8px; bottom: 8px; padding: 5px 7px; gap: 5px; }
+    .d25-layer-btn { height: 24px; padding: 0 7px; font-size: 11px; gap: 4px; }
+}

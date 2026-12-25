@@ -574,7 +574,11 @@ const CanvasMapViewer = (() => {
 })();
 
 // ================= 4. 全局状态与 DOM 捕获 =================
-let currentView = "menu"; // "menu" | "detail"
+const DENSITY_CATEGORY_NAME = "兵力密度/兵力热力图";
+const DENSITY_FRONT_IDS = new Set(["xiao", "zhong", "RUzhong", "RUfull", "UAzhong", "UAfull"]);
+function isDensityFront(front) { return !!(front && DENSITY_FRONT_IDS.has(front.id)); }
+
+let currentView = "menu"; // "menu" | "density" | "detail"
 let activeFront = null;
 let activeDates = [];
 let activeMapIndex = 0;
@@ -595,6 +599,10 @@ const crumbDetail = document.getElementById("crumbDetail");
 const siteGlobalIntro = document.getElementById("siteGlobalIntro");
 
 const gridView = document.getElementById("gridView");
+const densityView = document.getElementById("densityView");
+const density25dMount = document.getElementById("density25dMount");
+const densityFoldersGrid = document.getElementById("densityFoldersGrid");
+const densityBackBtn = document.getElementById("densityBackBtn");
 const detailView = document.getElementById("detailView");
 const frontTitle = document.getElementById("frontTitle");
 const mapMetaBadge = document.getElementById("mapMetaBadge");
@@ -630,6 +638,10 @@ function handleRouteFromHash() {
         showOverviewView(false);
         return;
     }
+    if (raw === "density") {
+        showDensityView(false);
+        return;
+    }
     const parts = raw.split("/").map(decodeURIComponent);
     if (parts[0] === "detail" && parts[1]) {
         const front = findFrontById(parts[1]);
@@ -644,14 +656,16 @@ function handleRouteFromHash() {
 // ================= 6. 总览 / 详情视图切换 =================
 function showOverviewView(syncHash = true) {
     if (isMaxZoom) setMaxZoomMode(false);
-    // 离开详情页立刻释放地图位图与 Blob 内存
+    // 离开详情页或 2.5D 页时立刻释放地图位图、Blob 与 Canvas 内存
     CanvasMapViewer.releaseAll();
+    if (window.Density25DViewer) window.Density25DViewer.unmount();
 
     currentView = "menu";
     activeFront = null;
     activeDates = [];
 
     detailView.classList.add("hidden");
+    if (densityView) densityView.classList.add("hidden");
     gridView.classList.remove("hidden");
     siteGlobalIntro.classList.remove("hidden");
 
@@ -663,7 +677,34 @@ function showOverviewView(syncHash = true) {
     if (syncHash) navigateHash("#/menu");
 }
 
+function showDensityView(syncHash = true) {
+    if (isMaxZoom) setMaxZoomMode(false);
+    CanvasMapViewer.releaseAll();
+
+    currentView = "density";
+    activeFront = null;
+    activeDates = [];
+
+    gridView.classList.add("hidden");
+    detailView.classList.add("hidden");
+    siteGlobalIntro.classList.add("hidden");
+    if (densityView) densityView.classList.remove("hidden");
+
+    crumbHome.classList.remove("active");
+    crumbSep.classList.remove("hidden");
+    crumbDetail.classList.remove("hidden");
+    crumbDetail.textContent = "兵力密度/兵力热力图";
+    crumbDetail.classList.add("active");
+
+    document.title = "兵力密度 · 2.5D 态势沙盘 - D.Kaufman的地图库";
+    if (window.Density25DViewer && density25dMount) {
+        window.Density25DViewer.mount(density25dMount);
+    }
+    if (syncHash) navigateHash("#/density");
+}
+
 function showDetailView(front, targetDate = null, syncHash = true) {
+    if (window.Density25DViewer) window.Density25DViewer.unmount();
     const isSameFront = activeFront && activeFront.id === front.id && currentView === "detail";
     currentView = "detail";
     activeFront = front;
@@ -677,8 +718,10 @@ function showDetailView(front, targetDate = null, syncHash = true) {
     }
 
     gridView.classList.add("hidden");
+    if (densityView) densityView.classList.add("hidden");
     siteGlobalIntro.classList.add("hidden");
     detailView.classList.remove("hidden");
+    backBtn.textContent = isDensityFront(front) ? "← 返回兵力密度" : "← 返回总览";
 
     crumbHome.classList.remove("active");
     crumbSep.classList.remove("hidden");
@@ -695,8 +738,37 @@ function showDetailView(front, targetDate = null, syncHash = true) {
 }
 
 // ================= 7. 总览页渲染（不打开具体地图绝不请求大图） =================
+function createFrontCardEl(front, onClick) {
+    const card = document.createElement("div");
+    card.className = "front-card";
+
+    const thumbWp = document.createElement("div");
+    thumbWp.className = "card-thumb-wp";
+    const img = document.createElement("img");
+    img.src = front.coverSrc || `thumbs/covers/${front.id}.webp`;
+    img.alt = front.name;
+    img.loading = "lazy";
+    img.decoding = "async";
+    thumbWp.appendChild(img);
+
+    const info = document.createElement("div");
+    info.className = "card-info";
+    const h3 = document.createElement("h3");
+    h3.textContent = front.name;
+    const p = document.createElement("p");
+    p.textContent = front.desc;
+    info.appendChild(h3);
+    info.appendChild(p);
+
+    card.appendChild(thumbWp);
+    card.appendChild(info);
+    card.addEventListener("click", onClick);
+    return card;
+}
+
 function renderGridOverviewOnce() {
     gridView.innerHTML = "";
+    if (densityFoldersGrid) densityFoldersGrid.innerHTML = "";
 
     mapProjectData.forEach(catBlock => {
         const catSection = document.createElement("section");
@@ -720,37 +792,31 @@ function renderGridOverviewOnce() {
         const catGrid = document.createElement("div");
         catGrid.className = "category-grid";
 
-        catBlock.items.forEach(front => {
-            const card = document.createElement("div");
-            card.className = "front-card";
-            const chronoDates = getChronologicalDates(front);
-            const latestDate = chronoDates.length > 0 ? chronoDates[chronoDates.length - 1] : "—";
+        if (catBlock.category === DENSITY_CATEGORY_NAME) {
+            // 总览页合并为 1 个兵力密度专题入口，点击进入 #/density（内置 2.5D 交互沙盘 + 6 组静态图集）
+            const entryCard = createFrontCardEl({
+                id: "density_25d_entry",
+                coverSrc: "thumbs/covers/density_25d_entry.webp",
+                name: "兵力密度 2.5D 态势沙盘与图集",
+                desc: "内置可缩放交互 2.5D 俄乌兵力密度沙盘（ESRI LULC + DEM 地形 + 晨光柱影），并包含下方全部 6 组历史网格热力图集。"
+            }, () => showDensityView(true));
+            catGrid.appendChild(entryCard);
 
-            const thumbWp = document.createElement("div");
-            thumbWp.className = "card-thumb-wp";
-
-            // 使用预先压缩好的超轻量 WebP 封面（18 张总计仅 0.89MB，完全恢复原站纯净真实地图封面样式）
-            const img = document.createElement("img");
-            img.src = `thumbs/covers/${front.id}.webp`;
-            img.alt = front.name;
-            img.loading = "lazy";
-            img.decoding = "async";
-            thumbWp.appendChild(img);
-
-            const info = document.createElement("div");
-            info.className = "card-info";
-            const h3 = document.createElement("h3");
-            h3.textContent = front.name;
-            const p = document.createElement("p");
-            p.textContent = front.desc;
-            info.appendChild(h3);
-            info.appendChild(p);
-
-            card.appendChild(thumbWp);
-            card.appendChild(info);
-            card.addEventListener("click", () => showDetailView(front, null, true));
-            catGrid.appendChild(card);
-        });
+            // 将原 6 组兵力密度文件夹卡片渲染到 #/density 下方
+            if (densityFoldersGrid) {
+                catBlock.items.forEach(front => {
+                    densityFoldersGrid.appendChild(
+                        createFrontCardEl(front, () => showDetailView(front, null, true))
+                    );
+                });
+            }
+        } else {
+            catBlock.items.forEach(front => {
+                catGrid.appendChild(
+                    createFrontCardEl(front, () => showDetailView(front, null, true))
+                );
+            });
+        }
 
         catSection.appendChild(catGrid);
         gridView.appendChild(catSection);
@@ -872,7 +938,11 @@ function setupEventListeners() {
             showOverviewView(true);
         }
     });
-    backBtn.addEventListener("click", () => showOverviewView(true));
+    if (densityBackBtn) densityBackBtn.addEventListener("click", () => showOverviewView(true));
+    backBtn.addEventListener("click", () => {
+        if (activeFront && isDensityFront(activeFront)) showDensityView(true);
+        else showOverviewView(true);
+    });
 
     prevMapBtn.addEventListener("click", (e) => {
         e.stopPropagation();

@@ -49,7 +49,27 @@
         </div>
         
         <main id="appMain">
-            <section class="grid-view" id="gridView" aria-label="地图分类总览"></section>
+                        <section class="grid-view" id="gridView" aria-label="地图分类总览"></section>
+
+            <!-- 兵力密度 2.5D 态势沙盘与图集专题页 (#/density) -->
+            <section class="density-view hidden" id="densityView" aria-label="兵力密度 2.5D 态势沙盘与图集">
+                <div class="control-header">
+                    <button type="button" class="back-btn" id="densityBackBtn">← 返回总览</button>
+                    <div class="title-with-logo-wp">
+                        <h2 class="current-front-title">兵力密度 · 2.5D 态势沙盘</h2>
+                    </div>
+                </div>
+
+                <div class="density-map-frame" id="density25dMount" aria-label="2.5D 兵力密度交互地图"></div>
+
+                <section class="category-section density-folders-section">
+                    <div class="category-header-group">
+                        <h2 class="category-title">兵力密度/兵力热力图</h2>
+                        <div class="category-desc">这里是定量化兵力配置图，采用不同公里网格进行离散化兵力统计与叠加显示。你可以明显看出哪些区域是某一方的兵力集中重点，又有哪些区域的兵力明显不足。</div>
+                    </div>
+                    <div class="category-grid" id="densityFoldersGrid"></div>
+                </section>
+            </section>
 
             <section class="detail-view hidden" id="detailView" aria-label="地图详情查看器">
                 
@@ -88,6 +108,7 @@
         </main>
     </div>
 
+    <script src="density25d.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
