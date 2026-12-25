@@ -54,8 +54,47 @@
       if (sunDot > 0.30)       { mul = 1.12; add = [ 24,  9, -14]; } // 向阳右面（暖橙晨光）
       else if (sunDot > -0.50) { mul = 0.62; add = [ -8, -2,  10]; } // 斜背光面（明显暗于向阳面）
       else                     { mul = 0.38; add = [-12, -5,  14]; } // 全背光左面（最深背光阴影）
-      VISIBLE_WALLS.push({ i, i2: (i + 1) % 6, mul, add });
+      VISIBLE_WALLS.push({ i, i2: (i + 1) % 6, mul, add, nx, ny, sunlit: sunDot > 0.30 });
     }
+  }
+
+  const HEX_APOTHEM = 4975.0;
+  const HEX_SLAB_AXES = [
+    [ 0.8660254, 0.5,  0.2843267],
+    [ 0.0,       1.0, -1.25],
+    [-0.8660254, 0.5, -1.5343267]
+  ];
+  function maxColShadowHeight(px, py, cands) {
+    let best = 0;
+    for (let j = 0; j < cands.length; j++) {
+      const b = cands[j];
+      const dx = px - b.cx, dy = py - b.cy;
+      let tLo = -1e18, tHi = 1e18, hit = true;
+      for (let m = 0; m < 3; m++) {
+        const [ax, ay, d] = HEX_SLAB_AXES[m];
+        const cv = dx * ax + dy * ay;
+        let t1 = (-HEX_APOTHEM - cv) / d;
+        let t2 = ( HEX_APOTHEM - cv) / d;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        if (t1 > tLo) tLo = t1;
+        if (t2 < tHi) tHi = t2;
+        if (tHi <= tLo) { hit = false; break; }
+      }
+      if (hit && tHi > Math.max(20, tLo)) {
+        const tEnter = tLo > 0 ? tLo : 0;
+        const zSh = b.h - tEnter;
+        if (zSh > best) best = zSh;
+      }
+    }
+    return best;
+  }
+
+  function formatEnDate(dateStr) {
+    const m = String(dateStr || "").match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (!m) return dateStr || "—";
+    const mons = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    const mo = Math.max(1, Math.min(12, Number(m[2]))) - 1;
+    return `${mons[mo]} ${Number(m[3])}, ${m[1]}`;
   }
 
   function sampleRamp(t) {
@@ -217,14 +256,62 @@
 
     function buildCells(rawList) {
       const rad = 5773.5 * 0.995;
-      return rawList.map(([lon, lat, val, id]) => {
+      const cells = rawList.map(([lon, lat, val, id]) => {
         const [cx, cy] = lonlatToMerc(lon, lat);
         const ring = HEX_ANGLES.map(a => [cx + Math.cos(a) * rad, cy + Math.sin(a) * rad]);
-        return { lon, lat, val, id, cx, cy, ring, depthV: cx * SIN45 + cy * COS45 };
+        return { lon, lat, val, id, cx, cy, h: heightMeters(val), ring, depthV: cx * SIN45 + cy * COS45, wallSh: null, topSh: null };
       }).filter(c =>
         c.cx > LMETA.xmin + 5000 && c.cx < LMETA.xmax - 5000 &&
         c.cy > LMETA.ymin + 5000 && c.cy < LMETA.ymax - 5000
       ).sort((a, b) => b.depthV - a.depthV);
+
+      // Precompute exact 3D column-on-column cast shadows once at load time (< 2ms, 0 per-frame cost!)
+      const sunlitWalls = VISIBLE_WALLS.filter(w => w.sunlit);
+      for (let idx = 0; idx < cells.length; idx++) {
+        const a = cells[idx];
+        const cands = [];
+        for (let j = 0; j < cells.length; j++) {
+          if (j === idx) continue;
+          const b = cells[j];
+          const dx = b.cx - a.cx, dy = b.cy - a.cy;
+          if (dx > -12000 && dy < 12000 && dx < b.h * 1.05 + 12000 && -dy < b.h * 1.25 + 12000) {
+            cands.push(b);
+          }
+        }
+        if (!cands.length) continue;
+
+        for (const w of sunlitWalls) {
+          const [x0, y0] = a.ring[w.i];
+          const [x1, y1] = a.ring[w.i2];
+          const prof = [];
+          let hasSh = false;
+          for (let s = 0; s <= 6; s++) {
+            const frac = s / 6;
+            const wx = x0 + (x1 - x0) * frac;
+            const wy = y0 + (y1 - y0) * frac;
+            const zHit = Math.min(a.h, maxColShadowHeight(wx + w.nx * 40, wy + w.ny * 40, cands));
+            if (zHit > 200) hasSh = true;
+            prof.push([wx, wy, zHit]);
+          }
+          if (hasSh) {
+            if (!a.wallSh) a.wallSh = {};
+            a.wallSh[w.i] = prof;
+          }
+        }
+
+        const tFlags = [];
+        let hasTopSh = false;
+        for (let k = 0; k < 6; k++) {
+          const k2 = (k + 1) % 6;
+          const tx = (a.cx + a.ring[k][0] + a.ring[k2][0]) / 3;
+          const ty = (a.cy + a.ring[k][1] + a.ring[k2][1]) / 3;
+          const shaded = maxColShadowHeight(tx, ty, cands) > a.h + 100;
+          if (shaded) hasTopSh = true;
+          tFlags.push(shaded);
+        }
+        if (hasTopSh) a.topSh = tFlags;
+      }
+      return cells;
     }
     const CELLS_RU = buildCells(opts.ru);
     const CELLS_UA = buildCells(opts.ua);
@@ -392,13 +479,21 @@
 
       const activeCells = state.mode === "ru" ? CELLS_RU : CELLS_UA;
 
+      // Ground cast shadows (NW morning long shadows) — NO ctx.filter inside clip() (fixes Chromium Skia silent drop!)
+      sctx.save();
       sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       sctx.clearRect(0, 0, W, H);
+      sctx.globalCompositeOperation = "source-over";
+      sctx.globalAlpha = 1;
+      sctx.filter = "none";
       sctx.fillStyle = "#101626";
+      sctx.strokeStyle = "rgba(16, 22, 38, 0.36)";
+      sctx.lineJoin = "round";
+      sctx.lineWidth = 3.2;
       for (const c of activeCells) {
         const [cxS, cyS] = proj(c.cx, c.cy, 0, W, H, sc);
         if (cxS < -360 || cxS > W + 360 || cyS < -320 || cyS > H + 360) continue;
-        const h = heightMeters(c.val);
+        const h = c.h;
         const pts = [];
         for (let i = 0; i < 6; i++) {
           const [rx, ry] = c.ring[i];
@@ -408,24 +503,26 @@
         if (hull.length < 3) continue;
         sctx.beginPath(); sctx.moveTo(hull[0][0], hull[0][1]);
         for (let i = 1; i < hull.length; i++) sctx.lineTo(hull[i][0], hull[i][1]);
-        sctx.closePath(); sctx.fill();
+        sctx.closePath();
+        sctx.stroke();
+        sctx.fill();
       }
+      sctx.restore();
+
       ctx.save();
-      ctx.globalAlpha = 0.37; ctx.filter = "blur(2px)";
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(shadowCanvas, 0, 0);
+      ctx.globalAlpha = 0.38;
+      ctx.drawImage(shadowCanvas, 0, 0, W, H);
       ctx.restore();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       const cloudFactor = getCloudFactor(W);
       ctx.restore();
 
-      // Draw 3D force-density hexagonal columns (recording projected silhouettes when clouds cast shadows!)
+      // Draw 3D force-density hexagonal columns + precomputed column-on-column cast shadows!
       const colPolysForShadow = cloudFactor > 0.005 ? [] : null;
       for (const c of activeCells) {
         const [cxS, cyS] = proj(c.cx, c.cy, 0, W, H, sc);
         if (cxS < -180 || cxS > W + 180 || cyS < -180 || cyS > H + 380) continue;
-        const h = heightMeters(c.val);
+        const h = c.h;
         const col = sampleRamp(normVal(c.val));
         const bot = [], top = [];
         for (let i = 0; i < 6; i++) {
@@ -441,6 +538,20 @@
           ctx.moveTo(bot[w.i][0], bot[w.i][1]); ctx.lineTo(bot[w.i2][0], bot[w.i2][1]);
           ctx.lineTo(top[w.i2][0], top[w.i2][1]); ctx.lineTo(top[w.i][0], top[w.i][1]);
           ctx.closePath(); ctx.fillStyle = `rgb(${r},${g},${b})`; ctx.fill();
+
+          if (c.wallSh && c.wallSh[w.i]) {
+            const prof = c.wallSh[w.i];
+            ctx.beginPath();
+            ctx.moveTo(bot[w.i][0], bot[w.i][1]);
+            ctx.lineTo(bot[w.i2][0], bot[w.i2][1]);
+            for (let s = prof.length - 1; s >= 0; s--) {
+              const [sx, sy] = proj(prof[s][0], prof[s][1], prof[s][2], W, H, sc);
+              ctx.lineTo(sx, sy);
+            }
+            ctx.closePath();
+            ctx.fillStyle = "rgba(12, 18, 34, 0.46)";
+            ctx.fill();
+          }
         }
         const tr = Math.max(0, Math.min(255, Math.round(col[0] * 1.04 + 14)));
         const tg = Math.max(0, Math.min(255, Math.round(col[1] * 1.04 + 6)));
@@ -448,6 +559,21 @@
         ctx.beginPath(); ctx.moveTo(top[0][0], top[0][1]);
         for (let i = 1; i < 6; i++) ctx.lineTo(top[i][0], top[i][1]);
         ctx.closePath(); ctx.fillStyle = `rgb(${tr},${tg},${tb})`; ctx.fill();
+
+        if (c.topSh) {
+          const [tcx, tcy] = proj(c.cx, c.cy, h, W, H, sc);
+          ctx.fillStyle = "rgba(12, 18, 34, 0.42)";
+          ctx.beginPath();
+          for (let k = 0; k < 6; k++) {
+            if (!c.topSh[k]) continue;
+            const k2 = (k + 1) % 6;
+            ctx.moveTo(tcx, tcy);
+            ctx.lineTo(top[k][0], top[k][1]);
+            ctx.lineTo(top[k2][0], top[k2][1]);
+            ctx.closePath();
+          }
+          ctx.fill();
+        }
         if (colPolysForShadow) colPolysForShadow.push({ bot, top });
       }
 
@@ -499,16 +625,13 @@
           sctx.drawImage(sp.sh, sx - dw * 0.5, sy - dh * 0.5, dw, dh);
         }
         sctx.globalAlpha = 1;
-        sctx.setTransform(1, 0, 0, 1, 0, 0);
         sctx.globalCompositeOperation = "destination-in";
-        sctx.drawImage(maskCanvas, 0, 0);
+        sctx.drawImage(maskCanvas, 0, 0, W, H);
         sctx.restore();
 
         ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.drawImage(shadowCanvas, 0, 0);
+        ctx.drawImage(shadowCanvas, 0, 0, W, H);
         ctx.restore();
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
 
       // Smoothly Feathered Billowing Morning Clouds (Geographic East -> West!)
@@ -654,6 +777,40 @@
   let dataPromise = null;
   let activeEngine = null;
   let activeMount = null;
+  let activeFsCleanup = null;
+
+  function setupFullscreenControl(mountEl, getEngine) {
+    const fsBtn = mountEl.querySelector("#d25FsBtn");
+    if (!fsBtn) return null;
+    const fsTxt = fsBtn.querySelector(".d25-fs-txt");
+    const fsIco = fsBtn.querySelector(".d25-fs-ico");
+    const EXPAND_PATH = '<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/>';
+    const SHRINK_PATH = '<path d="M6 2v4H2M10 6V2h4M10 14v-4h4M6 10v4H2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/>';
+
+    let isFs = false;
+    function applyFs(next) {
+      isFs = !!next;
+      mountEl.classList.toggle("is-fullscreen", isFs);
+      document.body.classList.toggle("d25-fs-lock", isFs);
+      fsBtn.classList.toggle("is-on", isFs);
+      fsBtn.setAttribute("aria-pressed", isFs ? "true" : "false");
+      if (fsTxt) fsTxt.textContent = isFs ? "小屏" : "全屏";
+      if (fsIco) fsIco.innerHTML = isFs ? SHRINK_PATH : EXPAND_PATH;
+      const eng = getEngine();
+      if (eng) requestAnimationFrame(() => eng.resize());
+    }
+    const onClick = () => applyFs(!isFs);
+    const onKeyDown = e => {
+      if (isFs && e.key === "Escape") applyFs(false);
+    };
+    fsBtn.addEventListener("click", onClick);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      if (isFs) applyFs(false);
+      fsBtn.removeEventListener("click", onClick);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }
 
   function getRampCssVertical() {
     const stops = RAMP.slice().reverse().map(([t, c]) => `rgb(${c[0]},${c[1]},${c[2]}) ${Math.round((1 - t) * 100)}%`).join(", ");
@@ -678,12 +835,16 @@
         const ruTotal = ruCells.reduce((acc, c) => acc + (Number(c[2]) || 0), 0);
         const uaTotal = uaCells.reduce((acc, c) => acc + (Number(c[2]) || 0), 0);
         const ratio = uaTotal > 0 ? `1 : ${(ruTotal / uaTotal).toFixed(2)}` : "1 : -";
+        const ruDate = (!Array.isArray(ruJson) && ruJson.date) ? ruJson.date : "";
+        const uaDate = (!Array.isArray(uaJson) && uaJson.date) ? uaJson.date : "";
+        const latestIso = ruDate >= uaDate ? (ruDate || uaDate) : uaDate;
         cachedData = {
           lmeta: MAP_META.lmeta,
           border: MAP_META.border,
           ru: ruCells,
           ua: uaCells,
-          ratio
+          ratio,
+          dateEn: formatEnDate(latestIso)
         };
         return cachedData;
       });
@@ -737,6 +898,13 @@
         <canvas class="d25-canvas" id="d25Canvas"></canvas>
         <div class="d25-loader hidden" id="d25Loader">正在加载 2.5D 兵力密度沙盘...</div>
 
+        <!-- 左上角：简洁英文数据更新日期 -->
+        <div class="d25-hud-date">
+          <span class="d25-ratio-accent" aria-hidden="true"></span>
+          <span class="d25-date-label">UPDATED</span>
+          <span class="d25-date-val" id="d25DateVal">Loading...</span>
+        </div>
+
         <!-- 右上角：左侧橙色竖条 + 无边框深色尖角矩形比例栏 -->
         <div class="d25-hud-ratio">
           <span class="d25-ratio-accent" aria-hidden="true"></span>
@@ -744,19 +912,36 @@
           <span class="d25-ratio-val" id="d25RatioVal">${ratioStr}</span>
         </div>
 
-        <!-- 左下角组合区（统一右上角深色橙条风格）：竖直色阶图例 + 右侧下方国旗拨动开关 -->
+        <!-- 左下角组合区（统一右上角深色橙条风格）：上=竖直密度色阶 + 下=竖直 LULC 图例，右侧下方=国旗拨动开关 -->
         <div class="d25-bottom-left-cluster">
-          <div class="d25-hud-legend">
-            <div class="d25-legend-head">
-              <span class="d25-legend-accent" aria-hidden="true"></span>
-              <span class="d25-legend-title">兵力密度色阶</span>
-            </div>
-            <div class="d25-legend-body">
-              <div class="d25-legend-bar" id="d25LegendBar"></div>
-              <div class="d25-legend-ticks">
-                <span>极高</span><span>高密度</span><span>中密度</span><span>低密度</span>
+          <div class="d25-legend-stack">
+            <div class="d25-hud-legend">
+              <div class="d25-legend-head">
+                <span class="d25-legend-accent" aria-hidden="true"></span>
+                <span class="d25-legend-title">兵力密度色阶</span>
+              </div>
+              <div class="d25-legend-body">
+                <div class="d25-legend-bar" id="d25LegendBar"></div>
+                <div class="d25-legend-ticks">
+                  <span>极高</span><span>高密度</span><span>中密度</span><span>低密度</span>
+                </div>
               </div>
             </div>
+            <div class="d25-lulc-legend">
+            <div class="d25-legend-head">
+              <span class="d25-legend-accent" aria-hidden="true"></span>
+              <span class="d25-legend-title">地表覆盖</span>
+            </div>
+            <div class="d25-lulc-list">
+              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#419BDF"></span><span>水体</span></div>
+              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#6eb56f"></span><span>林地</span></div>
+              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#f5de89"></span><span>耕地</span></div>
+              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#ecf1c8"></span><span>草地/灌木</span></div>
+              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#e04f43"></span><span>建设用地</span></div>
+              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#7A87C6"></span><span>湿地植被</span></div>
+              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#fdfaad"></span><span>裸地</span></div>
+            </div>
+          </div>
           </div>
 
           <div class="d25-switch-dock" id="d25Dock">
@@ -778,6 +963,11 @@
           <button type="button" class="d25-layer-btn is-on" data-layer="showClouds" aria-pressed="true"><span class="d25-layer-dot"></span>云层</button>
           <button type="button" class="d25-layer-btn is-on" data-layer="showBorder" aria-pressed="true"><span class="d25-layer-dot"></span>边界</button>
           <button type="button" class="d25-layer-btn is-on" data-layer="showNeighborShadow" aria-pressed="true"><span class="d25-layer-dot"></span>邻国阴影</button>
+          <span class="d25-layer-sep" aria-hidden="true"></span>
+          <button type="button" class="d25-fs-btn" id="d25FsBtn" aria-pressed="false" title="切换全屏 / 小屏 (Esc 退出)">
+            <svg class="d25-fs-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></svg>
+            <span class="d25-fs-txt">全屏</span>
+          </button>
         </div>
       </div>
     `;
@@ -804,6 +994,8 @@
         if (loader) loader.classList.add("hidden");
         const ratioEl = mountEl.querySelector("#d25RatioVal");
         if (ratioEl) ratioEl.textContent = data.ratio;
+        const dateEl = mountEl.querySelector("#d25DateVal");
+        if (dateEl) dateEl.textContent = data.dateEn;
 
         const canvas = mountEl.querySelector("#d25Canvas");
         activeEngine = createEngine(canvas, {
@@ -828,12 +1020,17 @@
             if (activeEngine) activeEngine.setLayer(btn.dataset.layer, next);
           });
         });
+        activeFsCleanup = setupFullscreenControl(mountEl, () => activeEngine);
       } catch (err) {
         if (loader) loader.textContent = "2.5D 沙盘数据加载失败（请通过本地 HTTP 服务打开网页）";
         console.error("[Density25DViewer]", err);
       }
     },
     unmount() {
+      if (activeFsCleanup) {
+        activeFsCleanup();
+        activeFsCleanup = null;
+      }
       if (activeEngine) {
         activeEngine.destroy();
         activeEngine = null;

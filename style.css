@@ -574,6 +574,16 @@ body.max-zoom-mode .viewer-window { height: 100vh; border-radius: 0; }
     overflow: hidden;
     user-select: none;
 }
+.density-map-frame.is-fullscreen {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 9999;
+}
+body.d25-fs-lock {
+    overflow: hidden;
+}
 .d25-stage {
     position: relative;
     width: 100%;
@@ -599,6 +609,35 @@ body.max-zoom-mode .viewer-window { height: 100vh; border-radius: 0; }
     color: #e6edf4;
     font-size: 14px;
     z-index: 12;
+}
+
+/* 左上角：简洁英文数据更新日期（与右上角统一深色+左侧橙条风格） */
+.d25-hud-date {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px 8px 10px;
+    background: rgba(14, 19, 25, 0.88);
+    border: none;
+    border-radius: 0;
+}
+.d25-date-label {
+    font-family: "Bahnschrift", "Segoe UI", sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #8c9fb2;
+}
+.d25-date-val {
+    font-family: "Bahnschrift", Consolas, sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    color: #e2ebf4;
+    letter-spacing: 0.03em;
 }
 
 /* 右上角：左侧橙色竖条 + 无边框深色尖角矩形比例栏 */
@@ -635,7 +674,7 @@ body.max-zoom-mode .viewer-window { height: 100vh; border-radius: 0; }
     letter-spacing: 0.03em;
 }
 
-/* 左下角组合区（统一右上角深色+左侧橙条风格）：竖直色阶图例 + 右侧下方国旗拨动开关 */
+/* 左下角组合区（统一右上角深色+左侧橙条风格）：上=竖直色阶图例 + 下=竖直 LULC 图例，右侧下方=国旗拨动开关 */
 .d25-bottom-left-cluster {
     position: absolute;
     left: 14px;
@@ -645,8 +684,14 @@ body.max-zoom-mode .viewer-window { height: 100vh; border-radius: 0; }
     align-items: flex-end;
     gap: 10px;
 }
-.d25-hud-legend {
-    padding: 10px 13px 11px 10px;
+.d25-legend-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.d25-hud-legend,
+.d25-lulc-legend {
+    padding: 9px 13px 10px 10px;
     background: rgba(14, 19, 25, 0.88);
     border: none;
     border-radius: 0;
@@ -656,11 +701,11 @@ body.max-zoom-mode .viewer-window { height: 100vh; border-radius: 0; }
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-bottom: 9px;
+    margin-bottom: 8px;
 }
 .d25-legend-accent {
     width: 4px;
-    height: 15px;
+    height: 14px;
     background: #FF6100;
     display: inline-block;
     flex-shrink: 0;
@@ -678,8 +723,8 @@ body.max-zoom-mode .viewer-window { height: 100vh; border-radius: 0; }
     padding-left: 4px;
 }
 .d25-legend-bar {
-    width: 14px;
-    height: 128px;
+    width: 13px;
+    height: 96px;
     border: none;
     border-radius: 0;
     flex-shrink: 0;
@@ -692,6 +737,28 @@ body.max-zoom-mode .viewer-window { height: 100vh; border-radius: 0; }
     font-weight: 600;
     color: #c4d2e0;
     line-height: 1;
+}
+.d25-lulc-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding-left: 4px;
+}
+.d25-lulc-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #c4d2e0;
+    line-height: 1.15;
+    white-space: nowrap;
+}
+.d25-lulc-swatch {
+    width: 11px;
+    height: 11px;
+    flex-shrink: 0;
+    display: inline-block;
 }
 
 /* 紧邻竖直图例右侧下方：俄军 / 乌军 合并左右拨动国旗开关（统一深色橙条风格） */
@@ -804,24 +871,65 @@ body.max-zoom-mode .viewer-window { height: 100vh; border-radius: 0; }
     height: 6px;
     border-radius: 50%;
     background: #4a5866;
-    transition: background-color 0.16s ease;
+    transition: background-color 0.16s ease, box-shadow 0.16s ease;
 }
 .d25-layer-btn.is-on {
-    background: #1c2836;
-    color: #f2f7fc;
+    background: #132622;
+    color: #54f292;
 }
 .d25-layer-btn.is-on .d25-layer-dot {
-    background: #FF6100;
+    background: #54f292;
+    box-shadow: 0 0 6px rgba(84, 242, 146, 0.55);
+}
+.d25-layer-sep {
+    width: 1px;
+    height: 18px;
+    background: rgba(140, 159, 178, 0.32);
+    margin: 0 2px;
+    flex-shrink: 0;
+}
+.d25-fs-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 0;
+    background: #141c25;
+    color: #dce6f0;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.16s ease, color 0.16s ease;
+}
+.d25-fs-btn:hover {
+    background: #1c2734;
+    color: #ffffff;
+}
+.d25-fs-btn.is-on {
+    background: #132622;
+    color: #54f292;
+}
+.d25-fs-ico {
+    width: 13px;
+    height: 13px;
+    display: block;
+    flex-shrink: 0;
 }
 
 @media (max-width: 860px) {
     .density-map-frame { height: 60vh; min-height: 420px; }
+    .density-map-frame.is-fullscreen { height: 100vh; min-height: 100vh; }
     .d25-bottom-left-cluster { left: 8px; bottom: 8px; gap: 6px; }
-    .d25-hud-legend { display: none; }
+    .d25-legend-stack { display: none; }
+    .d25-hud-date { top: 8px; left: 8px; padding: 6px 10px 6px 8px; gap: 7px; }
+    .d25-date-val { font-size: 12px; }
     .d25-switch-dock { padding: 6px 10px 6px 8px; gap: 8px; }
     .d25-sw-track { width: 56px; height: 24px; }
     .d25-sw-knob { width: 18px; height: 18px; }
     .d25-sw-track.is-ua .d25-sw-knob { transform: translateX(32px); }
     .d25-layer-dock { right: 8px; bottom: 8px; padding: 5px 7px; gap: 5px; }
-    .d25-layer-btn { height: 24px; padding: 0 7px; font-size: 11px; gap: 4px; }
+    .d25-layer-btn, .d25-fs-btn { height: 24px; padding: 0 7px; font-size: 11px; gap: 4px; }
+    .d25-fs-ico { width: 11px; height: 11px; }
 }
