@@ -619,6 +619,70 @@ const zoomWindow = document.getElementById("zoomWindow");
 const zoomToggleBtn = document.getElementById("zoomToggleBtn");
 const zoomResetBtn = document.getElementById("zoomResetBtn");
 
+// ================= 4.5 专题访问统计埋点（51.LA V6） =================
+const TopicTracker = (() => {
+    let lastTopicKey = "";
+    let lastMapKey = "";
+
+    function getFrontSection(front) {
+        if (!front) return "其他";
+        if (isDensityFront(front)) return "兵力密度图集";
+        if (isFrontlineFront(front)) return "具体前线";
+        for (const cat of mapProjectData) {
+            if (cat.items.some(item => item.id === front.id)) {
+                return cat.category === FRONTLINE_CATEGORY_NAME ? "总体态势" : cat.category;
+            }
+        }
+        return "其他";
+    }
+
+    function send(eventId, params) {
+        if (window.SiteAnalytics && typeof window.SiteAnalytics.track === "function") {
+            window.SiteAnalytics.track(eventId, params);
+        }
+    }
+
+    function trackView(topicKey, section, topicId, topicName) {
+        if (topicKey === lastTopicKey) return;
+        lastTopicKey = topicKey;
+        if (!topicKey.startsWith("detail:")) {
+            lastMapKey = "";
+        }
+        send("topic_view", {
+            section,
+            topic_id: topicId,
+            topic_name: topicName
+        });
+    }
+
+    function trackMapDate(front, dateStr) {
+        if (!front || !dateStr) return;
+        const section = getFrontSection(front);
+        trackView(`detail:${front.id}`, section, front.id, front.name);
+        const mapKey = `${front.id}@${dateStr}`;
+        if (mapKey === lastMapKey) return;
+        lastMapKey = mapKey;
+        send("map_date_view", {
+            section,
+            topic_id: front.id,
+            topic_name: front.name,
+            map_date: dateStr
+        });
+    }
+
+    function trackZoomOpen(front, dateStr) {
+        if (!front || !dateStr) return;
+        send("map_zoom_open", {
+            section: getFrontSection(front),
+            topic_id: front.id,
+            topic_name: front.name,
+            map_date: dateStr
+        });
+    }
+
+    return { trackView, trackMapDate, trackZoomOpen };
+})();
+
 // ================= 5. 初始化与 Hash 路由（支持 #/menu <-> #/detail/<id>/<date>） =================
 function init() {
     const latestDate = getLatestUpdateDate();
@@ -627,6 +691,9 @@ function init() {
     renderGridOverviewOnce();
     setupEventListeners();
     handleRouteFromHash();
+    if (window.SiteAnalytics && typeof window.SiteAnalytics.onAppReady === "function") {
+        window.SiteAnalytics.onAppReady();
+    }
 }
 
 function navigateHash(hashStr) {
@@ -685,6 +752,7 @@ function showOverviewView(syncHash = true) {
     crumbDetail.classList.add("hidden");
 
     document.title = "D.Kaufman的地图库";
+    TopicTracker.trackView("menu", "总览", "menu", "总览页");
     if (syncHash) navigateHash("#/menu");
 }
 
@@ -710,6 +778,7 @@ function showDensityView(syncHash = true) {
     crumbDetail.classList.add("active");
 
     document.title = "兵力密度 · 2.5D 展示 - D.Kaufman的地图库";
+    TopicTracker.trackView("density", "兵力密度", "density_25d", "兵力密度2.5D沙盘");
     if (window.Density25DViewer && density25dMount) {
         window.Density25DViewer.mount(density25dMount);
     }
@@ -738,6 +807,7 @@ function showFrontlineView(syncHash = true) {
     crumbDetail.classList.add("active");
 
     document.title = "兵棋2.5D展示与图集 - D.Kaufman的地图库";
+    TopicTracker.trackView("frontline", "前线态势", "frontline_25d", "兵棋2.5D展示与图集");
     if (window.Frontline25DViewer && frontline25dMount) {
         window.Frontline25DViewer.mount(frontline25dMount);
     }
@@ -959,6 +1029,7 @@ function selectMapByIndex(index, syncHash = true) {
     }
 
     CanvasMapViewer.loadMap(activeFront.id, currentDate, isMaxZoom);
+    TopicTracker.trackMapDate(activeFront, currentDate);
 
     if (syncHash) {
         const targetHash = `#/detail/${encodeURIComponent(activeFront.id)}/${encodeURIComponent(currentDate)}`;
@@ -984,6 +1055,7 @@ function setMaxZoomMode(enable) {
         document.getElementById("galleryWrapper").classList.add("hidden");
 
         if (activeFront) {
+            TopicTracker.trackZoomOpen(activeFront, activeDates[activeMapIndex]);
             CanvasMapViewer.upgradeForZoomMode(activeFront.id, activeDates[activeMapIndex]);
         }
     } else {
