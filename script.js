@@ -20,32 +20,6 @@ const SITE_CONFIG = {
 // ================= 1. 分类模组专属数据结构（已修复 7 处缺失与 1 处重复） =================
 const mapProjectData = [
     {
-        category: "总体态势",
-        desc: "小比例尺下的战线演变，包含主要边界及关键战略方向的整体推移历史。",
-        items: [
-            {
-                id: "north",
-                name: "北方",
-                desc: "哈尔科夫及周边边界区域最新战势跟踪图。",
-                history: ["2026-9-1", "2026-8-1", "2026-7-1", "2026-6-1", "2026-5-1",
-                          "2026-4-1", "2026-3-1", "2026-2-1", "2026-1-1",
-                          "2025-12-1", "2025-11-1", "2025-10-01", "2025-9-3"]
-            },
-            {
-                id: "donbas",
-                name: "顿涅茨克",
-                desc: "顿涅茨克防御动态。",
-                history: ["2026-9-1", "2026-8-1", "2026-7-1", "2026-6-1", "2026-1-1", "2025-9-3"]
-            },
-            {
-                id: "south",
-                name: "南方",
-                desc: "扎波罗热和第聂伯罗比得罗夫斯克(亚历山德里夫卡)的局势动态。",
-                history: ["2026-9-1", "2026-8-1", "2026-7-1", "2026-6-1", "2026-1-1", "2025-11-1"]
-            }
-        ]
-    },
-    {
         category: "兵力密度/兵力热力图",
         desc: "这里是定量化兵力配置图，采用不同公里网格进行离散化兵力统计与叠加显示。你可以明显看出哪些区域是某一方的兵力集中重点，又有哪些区域的兵力明显不足。",
         items: [
@@ -119,9 +93,29 @@ const mapProjectData = [
         ]
     },
     {
-        category: "具体前线",
-        desc: "在这里可以找到不同的大比例尺区域下的具体地图。",
+        category: "前线态势",
+        desc: "包含 2.5D 俄乌番号兵棋沙盘与具体前线图集，以及北方、顿涅茨克与南方方向的总体战线演变。",
         items: [
+            {
+                id: "north",
+                name: "北方",
+                desc: "哈尔科夫及周边边界区域最新战势跟踪图。",
+                history: ["2026-9-1", "2026-8-1", "2026-7-1", "2026-6-1", "2026-5-1",
+                          "2026-4-1", "2026-3-1", "2026-2-1", "2026-1-1",
+                          "2025-12-1", "2025-11-1", "2025-10-01", "2025-9-3"]
+            },
+            {
+                id: "donbas",
+                name: "顿涅茨克",
+                desc: "顿涅茨克防御动态。",
+                history: ["2026-9-1", "2026-8-1", "2026-7-1", "2026-6-1", "2026-1-1", "2025-9-3"]
+            },
+            {
+                id: "south",
+                name: "南方",
+                desc: "扎波罗热和第聂伯罗比得罗夫斯克(亚历山德里夫卡)的局势动态。",
+                history: ["2026-9-1", "2026-8-1", "2026-7-1", "2026-6-1", "2026-1-1", "2025-11-1"]
+            },
             {
                 id: "Kostiantynivka",
                 name: "康斯坦丁尼夫卡",
@@ -578,7 +572,14 @@ const DENSITY_CATEGORY_NAME = "兵力密度/兵力热力图";
 const DENSITY_FRONT_IDS = new Set(["xiao", "zhong", "RUzhong", "RUfull", "UAzhong", "UAfull"]);
 function isDensityFront(front) { return !!(front && DENSITY_FRONT_IDS.has(front.id)); }
 
-let currentView = "menu"; // "menu" | "density" | "detail"
+const FRONTLINE_CATEGORY_NAME = "前线态势";
+const FRONTLINE_FRONT_IDS = new Set([
+    "Kostiantynivka", "Oleksandrivka", "Zaporizhzhia", "Lyman",
+    "Kupiansk", "Dobropillia", "Sumy", "VelykyiBurluk"
+]);
+function isFrontlineFront(front) { return !!(front && FRONTLINE_FRONT_IDS.has(front.id)); }
+
+let currentView = "menu"; // "menu" | "density" | "frontline" | "detail"
 let activeFront = null;
 let activeDates = [];
 let activeMapIndex = 0;
@@ -603,6 +604,10 @@ const densityView = document.getElementById("densityView");
 const density25dMount = document.getElementById("density25dMount");
 const densityFoldersGrid = document.getElementById("densityFoldersGrid");
 const densityBackBtn = document.getElementById("densityBackBtn");
+const frontlineView = document.getElementById("frontlineView");
+const frontline25dMount = document.getElementById("frontline25dMount");
+const frontlineFoldersGrid = document.getElementById("frontlineFoldersGrid");
+const frontlineBackBtn = document.getElementById("frontlineBackBtn");
 const detailView = document.getElementById("detailView");
 const frontTitle = document.getElementById("frontTitle");
 const mapMetaBadge = document.getElementById("mapMetaBadge");
@@ -642,6 +647,10 @@ function handleRouteFromHash() {
         showDensityView(false);
         return;
     }
+    if (raw === "frontline") {
+        showFrontlineView(false);
+        return;
+    }
     const parts = raw.split("/").map(decodeURIComponent);
     if (parts[0] === "detail" && parts[1]) {
         const front = findFrontById(parts[1]);
@@ -659,6 +668,7 @@ function showOverviewView(syncHash = true) {
     // 离开详情页或 2.5D 页时立刻释放地图位图、Blob 与 Canvas 内存
     CanvasMapViewer.releaseAll();
     if (window.Density25DViewer) window.Density25DViewer.unmount();
+    if (window.Frontline25DViewer) window.Frontline25DViewer.unmount();
 
     currentView = "menu";
     activeFront = null;
@@ -666,6 +676,7 @@ function showOverviewView(syncHash = true) {
 
     detailView.classList.add("hidden");
     if (densityView) densityView.classList.add("hidden");
+    if (frontlineView) frontlineView.classList.add("hidden");
     gridView.classList.remove("hidden");
     siteGlobalIntro.classList.remove("hidden");
 
@@ -680,12 +691,14 @@ function showOverviewView(syncHash = true) {
 function showDensityView(syncHash = true) {
     if (isMaxZoom) setMaxZoomMode(false);
     CanvasMapViewer.releaseAll();
+    if (window.Frontline25DViewer) window.Frontline25DViewer.unmount();
 
     currentView = "density";
     activeFront = null;
     activeDates = [];
 
     gridView.classList.add("hidden");
+    if (frontlineView) frontlineView.classList.add("hidden");
     detailView.classList.add("hidden");
     siteGlobalIntro.classList.add("hidden");
     if (densityView) densityView.classList.remove("hidden");
@@ -703,8 +716,37 @@ function showDensityView(syncHash = true) {
     if (syncHash) navigateHash("#/density");
 }
 
+function showFrontlineView(syncHash = true) {
+    if (isMaxZoom) setMaxZoomMode(false);
+    CanvasMapViewer.releaseAll();
+    if (window.Density25DViewer) window.Density25DViewer.unmount();
+
+    currentView = "frontline";
+    activeFront = null;
+    activeDates = [];
+
+    gridView.classList.add("hidden");
+    if (densityView) densityView.classList.add("hidden");
+    detailView.classList.add("hidden");
+    siteGlobalIntro.classList.add("hidden");
+    if (frontlineView) frontlineView.classList.remove("hidden");
+
+    crumbHome.classList.remove("active");
+    crumbSep.classList.remove("hidden");
+    crumbDetail.classList.remove("hidden");
+    crumbDetail.textContent = "兵棋2.5D展示与图集";
+    crumbDetail.classList.add("active");
+
+    document.title = "兵棋2.5D展示与图集 - D.Kaufman的地图库";
+    if (window.Frontline25DViewer && frontline25dMount) {
+        window.Frontline25DViewer.mount(frontline25dMount);
+    }
+    if (syncHash) navigateHash("#/frontline");
+}
+
 function showDetailView(front, targetDate = null, syncHash = true) {
     if (window.Density25DViewer) window.Density25DViewer.unmount();
+    if (window.Frontline25DViewer) window.Frontline25DViewer.unmount();
     const isSameFront = activeFront && activeFront.id === front.id && currentView === "detail";
     currentView = "detail";
     activeFront = front;
@@ -719,9 +761,16 @@ function showDetailView(front, targetDate = null, syncHash = true) {
 
     gridView.classList.add("hidden");
     if (densityView) densityView.classList.add("hidden");
+    if (frontlineView) frontlineView.classList.add("hidden");
     siteGlobalIntro.classList.add("hidden");
     detailView.classList.remove("hidden");
-    backBtn.textContent = isDensityFront(front) ? "← 返回兵力密度" : "← 返回总览";
+    if (isDensityFront(front)) {
+        backBtn.textContent = "← 返回兵力密度";
+    } else if (isFrontlineFront(front)) {
+        backBtn.textContent = "← 返回具体前线";
+    } else {
+        backBtn.textContent = "← 返回总览";
+    }
 
     crumbHome.classList.remove("active");
     crumbSep.classList.remove("hidden");
@@ -769,6 +818,7 @@ function createFrontCardEl(front, onClick) {
 function renderGridOverviewOnce() {
     gridView.innerHTML = "";
     if (densityFoldersGrid) densityFoldersGrid.innerHTML = "";
+    if (frontlineFoldersGrid) frontlineFoldersGrid.innerHTML = "";
 
     mapProjectData.forEach(catBlock => {
         const catSection = document.createElement("section");
@@ -810,6 +860,30 @@ function renderGridOverviewOnce() {
                     );
                 });
             }
+        } else if (catBlock.category === FRONTLINE_CATEGORY_NAME) {
+            // 总览页「前线态势」栏目：首张卡片为「兵棋2.5D展示与图集」，其后并列北方/顿涅茨克/南方总体态势卡片；
+            // 全部 8 个具体前线文件夹渲染到 #/frontline 下方
+            const entryCard = createFrontCardEl({
+                id: "frontline_25d_entry",
+                coverSrc: "thumbs/covers/frontline_25d_entry.webp",
+                name: "兵棋2.5D展示与图集",
+                desc: "2.5D俄乌番号显示沙盘，下方包括具体地图"
+            }, () => showFrontlineView(true));
+            catGrid.appendChild(entryCard);
+
+            catBlock.items.forEach(front => {
+                if (isFrontlineFront(front)) {
+                    if (frontlineFoldersGrid) {
+                        frontlineFoldersGrid.appendChild(
+                            createFrontCardEl(front, () => showDetailView(front, null, true))
+                        );
+                    }
+                } else {
+                    catGrid.appendChild(
+                        createFrontCardEl(front, () => showDetailView(front, null, true))
+                    );
+                }
+            });
         } else {
             catBlock.items.forEach(front => {
                 catGrid.appendChild(
@@ -939,8 +1013,10 @@ function setupEventListeners() {
         }
     });
     if (densityBackBtn) densityBackBtn.addEventListener("click", () => showOverviewView(true));
+    if (frontlineBackBtn) frontlineBackBtn.addEventListener("click", () => showOverviewView(true));
     backBtn.addEventListener("click", () => {
         if (activeFront && isDensityFront(activeFront)) showDensityView(true);
+        else if (activeFront && isFrontlineFront(activeFront)) showFrontlineView(true);
         else showOverviewView(true);
     });
 

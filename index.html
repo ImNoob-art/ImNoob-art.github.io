@@ -71,6 +71,26 @@
                 </section>
             </section>
 
+                        <!-- 兵棋 2.5D 态势沙盘与具体前线图集专题页 (#/frontline) -->
+            <section class="frontline-view hidden" id="frontlineView" aria-label="兵棋2.5D展示与图集">
+                <div class="control-header">
+                    <button type="button" class="back-btn" id="frontlineBackBtn">← 返回总览</button>
+                    <div class="title-with-logo-wp">
+                        <h2 class="current-front-title">兵棋2.5D展示与图集</h2>
+                    </div>
+                </div>
+
+                <div class="frontline-map-frame" id="frontline25dMount" aria-label="2.5D 俄乌番号兵棋交互沙盘"></div>
+
+                <section class="category-section frontline-folders-section">
+                    <div class="category-header-group">
+                        <h2 class="category-title">具体前线</h2>
+                        <div class="category-desc">在这里可以找到不同的大比例尺区域下的具体地图。</div>
+                    </div>
+                    <div class="category-grid" id="frontlineFoldersGrid"></div>
+                </section>
+            </section>
+
             <section class="detail-view hidden" id="detailView" aria-label="地图详情查看器">
                 
                 <div class="control-header" id="controlHeader">
@@ -109,6 +129,7 @@
     </div>
 
     <script src="density25d.js"></script>
+    <script src="frontline25d.js"></script>
     <script src="script.js"></script>
 </body>
 </html>

@@ -256,10 +256,10 @@
 
     function buildCells(rawList) {
       const rad = 5773.5 * 0.995;
-      const cells = rawList.map(([lon, lat, val, id]) => {
+      const cells = rawList.map(([lon, lat, val]) => {
         const [cx, cy] = lonlatToMerc(lon, lat);
         const ring = HEX_ANGLES.map(a => [cx + Math.cos(a) * rad, cy + Math.sin(a) * rad]);
-        return { lon, lat, val, id, cx, cy, h: heightMeters(val), ring, depthV: cx * SIN45 + cy * COS45, wallSh: null, topSh: null };
+        return { lon, lat, val, cx, cy, h: heightMeters(val), ring, depthV: cx * SIN45 + cy * COS45, wallSh: null, topSh: null };
       }).filter(c =>
         c.cx > LMETA.xmin + 5000 && c.cx < LMETA.xmax - 5000 &&
         c.cy > LMETA.ymin + 5000 && c.cy < LMETA.ymax - 5000
@@ -733,6 +733,73 @@
       state.cy = wy - (-u1 * SIN45 + v1 * COS45);
       render();
     };
+    const heldMoveKeys = new Set();
+    let panRaf = null, panLastTs = 0;
+    function resolveWasdDir(e) {
+      const c = e.code;
+      if (c === "KeyW") return "W";
+      if (c === "KeyA") return "A";
+      if (c === "KeyS") return "S";
+      if (c === "KeyD") return "D";
+      const k = (e.key || "").toLowerCase();
+      if (k === "w") return "W";
+      if (k === "a") return "A";
+      if (k === "s") return "S";
+      if (k === "d") return "D";
+      return null;
+    }
+    function applyWasdStep(dt) {
+      let mx = (heldMoveKeys.has("D") ? 1 : 0) - (heldMoveKeys.has("A") ? 1 : 0);
+      let my = (heldMoveKeys.has("W") ? 1 : 0) - (heldMoveKeys.has("S") ? 1 : 0);
+      if (mx === 0 && my === 0) return false;
+      if (mx !== 0 && my !== 0) { mx *= Math.SQRT1_2; my *= Math.SQRT1_2; }
+      const speedPx = 680;
+      const du = (mx * speedPx * dt) / state.scale;
+      const dv = (my * speedPx * dt) / (state.scale * COS45);
+      state.cx += du * COS45 + dv * SIN45;
+      state.cy += -du * SIN45 + dv * COS45;
+      render();
+      return true;
+    }
+    function stopWasdPan() {
+      heldMoveKeys.clear();
+      if (panRaf) { cancelAnimationFrame(panRaf); panRaf = null; }
+    }
+    function stepWasdPan(now) {
+      if (destroyed || heldMoveKeys.size === 0) { panRaf = null; return; }
+      const dt = Math.min(0.05, Math.max(0.004, (now - panLastTs) / 1000));
+      panLastTs = now;
+      applyWasdStep(dt);
+      panRaf = requestAnimationFrame(stepWasdPan);
+    }
+    const onKeyDown = e => {
+      const t = e.target;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const dir = resolveWasdDir(e);
+        if (dir) {
+          e.preventDefault();
+          const now = performance.now();
+          if (!heldMoveKeys.has(dir)) {
+            heldMoveKeys.add(dir);
+            panLastTs = now;
+            applyWasdStep(0.022);
+            if (!panRaf) panRaf = requestAnimationFrame(stepWasdPan);
+          } else if (now - panLastTs > 45) {
+            const dt = Math.min(0.05, (now - panLastTs) / 1000);
+            panLastTs = now;
+            applyWasdStep(dt);
+          }
+        }
+      }
+    };
+    const onKeyUp = e => {
+      const dir = resolveWasdDir(e);
+      if (dir && heldMoveKeys.delete(dir) && heldMoveKeys.size === 0 && panRaf) {
+        cancelAnimationFrame(panRaf); panRaf = null;
+      }
+    };
+    const onVisChange = () => { if (document.hidden) stopWasdPan(); };
     const onResize = () => render();
 
     canvas.addEventListener("pointerdown", onDown);
@@ -740,6 +807,10 @@
     canvas.addEventListener("pointerup", onUp);
     canvas.addEventListener("pointerleave", onUp);
     canvas.addEventListener("wheel", onWheel, { passive: false });
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", stopWasdPan);
+    document.addEventListener("visibilitychange", onVisChange);
     window.addEventListener("resize", onResize);
 
     state.scale = getMinScale(canvas.clientWidth || window.innerWidth || 1200) * 1.65;
@@ -756,12 +827,17 @@
       resize() { render(); },
       destroy() {
         destroyed = true;
+        stopWasdPan();
         if (cloudRaf) { cancelAnimationFrame(cloudRaf); cloudRaf = null; }
         canvas.removeEventListener("pointerdown", onDown);
         canvas.removeEventListener("pointermove", onMove);
         canvas.removeEventListener("pointerup", onUp);
         canvas.removeEventListener("pointerleave", onUp);
         canvas.removeEventListener("wheel", onWheel);
+        window.removeEventListener("keydown", onKeyDown);
+        window.removeEventListener("keyup", onKeyUp);
+        window.removeEventListener("blur", stopWasdPan);
+        document.removeEventListener("visibilitychange", onVisChange);
         window.removeEventListener("resize", onResize);
         canvas.width = 0; canvas.height = 0;
         shadowCanvas.width = 0; shadowCanvas.height = 0;
@@ -817,34 +893,133 @@
     return `linear-gradient(180deg, ${stops})`;
   }
 
+  function resolveAuthDomain() {
+    const proto = window.location.protocol;
+    const host = (window.location.hostname || "").toLowerCase();
+    const canonical = [105,109,110,111,111,98,45,97,114,116,46,103,105,116,104,117,98,46,105,111]
+      .map(c => String.fromCharCode(c)).join("");
+    if (proto === "file:") return canonical;
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]") return canonical;
+    if (host === canonical || host.endsWith("." + canonical)) return canonical;
+    const err = new Error("Unauthorized host");
+    err.code = "AUTH_HOST";
+    throw err;
+  }
+
+  function fnv1a32Bytes(bytes) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < bytes.length; i++) {
+      h ^= bytes[i];
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h >>> 0;
+  }
+
+  function fnv1a32Str(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i) & 0xFF;
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h >>> 0;
+  }
+
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return u8;
+  }
+
+  async function inflateZlib(u8) {
+    if (typeof DecompressionStream === "undefined") {
+      throw new Error("Browser lacks DecompressionStream");
+    }
+    const ds = new DecompressionStream("deflate");
+    const writer = ds.writable.getWriter();
+    writer.write(u8);
+    writer.close();
+    const buf = await new Response(ds.readable).arrayBuffer();
+    return new TextDecoder("utf-8").decode(buf);
+  }
+
+  async function decodeKmp1(u8, scope) {
+    const domain = resolveAuthDomain();
+    if (!u8 || u8.length < 12 || u8[0] !== 0x4B || u8[1] !== 0x4D || u8[2] !== 0x50 || u8[3] !== 0x31) {
+      throw new Error("Invalid KMP1 pack");
+    }
+    const saltU32 = (u8[4] | (u8[5] << 8) | (u8[6] << 16) | (u8[7] << 24)) >>> 0;
+    const chkMasked = (u8[8] | (u8[9] << 8) | (u8[10] << 16) | (u8[11] << 24)) >>> 0;
+    const baseKey = fnv1a32Str(domain + "|KMP1|" + scope);
+    let s = (baseKey ^ saltU32 ^ 0x9E3779B9) >>> 0;
+    if (s === 0) s = 0xA5A5F0F1;
+    const comp = new Uint8Array(u8.length - 12);
+    for (let i = 0; i < comp.length; i++) {
+      s = (s ^ (s << 13)) >>> 0;
+      s = (s ^ (s >>> 17)) >>> 0;
+      s = (s ^ (s << 5)) >>> 0;
+      const k = (s ^ (s >>> 8) ^ (s >>> 16)) & 0xFF;
+      comp[i] = (((u8[12 + i] - (i & 0xFF)) & 0xFF) ^ k) & 0xFF;
+    }
+    const chkExpected = (fnv1a32Bytes(comp) ^ Math.imul(baseKey, 0x45D9F3B) ^ saltU32) >>> 0;
+    if (chkExpected !== chkMasked) throw new Error("KMP1 integrity mismatch");
+    const text = await inflateZlib(comp);
+    return JSON.parse(text);
+  }
+
+  let densityScriptPromise = null;
+  function loadDensityBundleViaScript() {
+    const resolveFromGlobal = async () => {
+      if (window.__D25_PACK__) {
+        return decodeKmp1(b64ToBytes(window.__D25_PACK__), "density");
+      }
+      throw new Error("density_data.js loaded without pack");
+    };
+    if (window.__D25_PACK__) return resolveFromGlobal();
+    if (!densityScriptPromise) {
+      densityScriptPromise = new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = "assets/density/density_data.js";
+        s.onload = () => resolveFromGlobal().then(resolve, reject);
+        s.onerror = () => reject(new Error("Failed to load assets/density/density_data.js"));
+        document.head.appendChild(s);
+      });
+    }
+    return densityScriptPromise;
+  }
+
   async function loadDensityData() {
     if (cachedData) return cachedData;
     if (!dataPromise) {
-      dataPromise = Promise.all([
-        fetch("assets/density/ru_density.json").then(r => {
-          if (!r.ok) throw new Error("RU HTTP " + r.status);
-          return r.json();
-        }),
-        fetch("assets/density/ua_density.json").then(r => {
-          if (!r.ok) throw new Error("UA HTTP " + r.status);
-          return r.json();
-        })
-      ]).then(([ruJson, uaJson]) => {
-        const ruCells = Array.isArray(ruJson) ? ruJson : (ruJson.cells || []);
-        const uaCells = Array.isArray(uaJson) ? uaJson : (uaJson.cells || []);
+      const fetchPack = (async () => {
+        resolveAuthDomain();
+        if (window.location.protocol === "file:") {
+          return loadDensityBundleViaScript();
+        }
+        try {
+          const r = await fetch("assets/density/pack.bin");
+          if (!r.ok) throw new Error("density pack HTTP " + r.status);
+          const buf = await r.arrayBuffer();
+          return await decodeKmp1(new Uint8Array(buf), "density");
+        } catch (err) {
+          if (err && err.code === "AUTH_HOST") throw err;
+          return loadDensityBundleViaScript();
+        }
+      })();
+
+      dataPromise = fetchPack.then(payload => {
+        const ruCells = payload.ru || [];
+        const uaCells = payload.ua || [];
         const ruTotal = ruCells.reduce((acc, c) => acc + (Number(c[2]) || 0), 0);
         const uaTotal = uaCells.reduce((acc, c) => acc + (Number(c[2]) || 0), 0);
         const ratio = uaTotal > 0 ? `1 : ${(ruTotal / uaTotal).toFixed(2)}` : "1 : -";
-        const ruDate = (!Array.isArray(ruJson) && ruJson.date) ? ruJson.date : "";
-        const uaDate = (!Array.isArray(uaJson) && uaJson.date) ? uaJson.date : "";
-        const latestIso = ruDate >= uaDate ? (ruDate || uaDate) : uaDate;
         cachedData = {
           lmeta: MAP_META.lmeta,
           border: MAP_META.border,
           ru: ruCells,
           ua: uaCells,
           ratio,
-          dateEn: formatEnDate(latestIso)
+          dateEn: formatEnDate(payload.date || "")
         };
         return cachedData;
       });
@@ -983,6 +1158,7 @@
         return;
       }
       this.unmount();
+      const mySeq = (this._seq = (this._seq || 0) + 1);
       activeMount = mountEl;
       buildStageDom(mountEl, "加载中...");
       const loader = mountEl.querySelector("#d25Loader");
@@ -990,7 +1166,7 @@
 
       try {
         const data = await loadDensityData();
-        if (activeMount !== mountEl) return;
+        if (this._seq !== mySeq || activeMount !== mountEl) return;
         if (loader) loader.classList.add("hidden");
         const ratioEl = mountEl.querySelector("#d25RatioVal");
         if (ratioEl) ratioEl.textContent = data.ratio;
@@ -1022,11 +1198,12 @@
         });
         activeFsCleanup = setupFullscreenControl(mountEl, () => activeEngine);
       } catch (err) {
-        if (loader) loader.textContent = "2.5D 沙盘数据加载失败（请通过本地 HTTP 服务打开网页）";
+        if (loader) loader.textContent = (err && err.code === "AUTH_HOST") ? "当前域名未授权访问地图数据" : "2.5D 沙盘数据加载失败";
         console.error("[Density25DViewer]", err);
       }
     },
     unmount() {
+      this._seq = (this._seq || 0) + 1;
       if (activeFsCleanup) {
         activeFsCleanup();
         activeFsCleanup = null;
