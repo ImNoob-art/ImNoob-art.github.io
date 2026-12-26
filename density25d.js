@@ -246,6 +246,15 @@
     const maskCanvas = document.createElement("canvas");
     const mctx = maskCanvas.getContext("2d");
 
+    const IS_COARSE = !!(
+      (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ||
+      ("ontouchstart" in window) ||
+      (navigator.maxTouchPoints > 0)
+    );
+    function isMobilePerf(W) {
+      return IS_COARSE || (W || canvas.clientWidth || window.innerWidth) <= 860;
+    }
+
     const LMETA = opts.lmeta;
     const BORDER_MERC = opts.border.map(ring => ring.map(([lo, la]) => lonlatToMerc(lo, la)));
     const TIER_ORD = { capital: 0, major: 1, oblast: 2, town: 3 };
@@ -356,9 +365,15 @@
       showClouds: true, showBorder: true, showNeighborShadow: true
     };
     let destroyed = false;
-    let cloudRaf = null, lastTick = 0;
+    let isInteracting = false;
+    let crispTimer = null;
+    let cloudRaf = null, lastTick = 0, lastCloudDraw = 0;
 
-    function getMinScale(W) { return Math.max(0.00028, (W / 2060) * 0.00050); }
+    function getMinScale(W) {
+      const vw = W || canvas.clientWidth || 1200;
+      if (vw <= 560) return Math.max(0.00022, (vw / 1860) * 0.00050);
+      return Math.max(0.00028, (vw / 2060) * 0.00050);
+    }
     function getMaxScale(W) { return Math.max(0.00145, (W / 1920) * 0.00248); }
     function getCloudFactor(W) {
       if (!state.showClouds) return 0;
@@ -395,12 +410,20 @@
     function tickClouds(now) {
       cloudRaf = null;
       if (destroyed) return;
+      const W = canvas.clientWidth || 1200;
+      const mobile = isMobilePerf(W);
+      if (mobile && now - lastCloudDraw < 33) {
+        if (!destroyed) cloudRaf = requestAnimationFrame(tickClouds);
+        return;
+      }
       const dt = Math.min(0.1, Math.max(0.001, (now - lastTick) / 1000));
       lastTick = now;
-      const W = canvas.clientWidth || 1200;
+      lastCloudDraw = now;
       if (getCloudFactor(W) <= 0.005) return;
       const margin = 440000;
-      for (const cl of CLOUDS) {
+      const cloudCount = mobile ? Math.ceil(CLOUDS.length * 0.55) : CLOUDS.length;
+      for (let i = 0; i < cloudCount; i++) {
+        const cl = CLOUDS[i];
         cl.mx -= cl.speedMPerSec * dt;
         if (cl.mx < LMETA.xmin - margin) {
           cl.mx = LMETA.xmax + margin;
@@ -411,11 +434,23 @@
       if (!destroyed) cloudRaf = requestAnimationFrame(tickClouds);
     }
 
+    function scheduleCrispRedraw() {
+      if (crispTimer) clearTimeout(crispTimer);
+      crispTimer = setTimeout(() => {
+        crispTimer = null;
+        if (!destroyed && !isInteracting) render();
+      }, 110);
+    }
+
     function render(fromRaf = false) {
       if (destroyed) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const W = canvas.clientWidth, H = canvas.clientHeight;
       if (!W || !H) return;
+      const mobile = isMobilePerf(W);
+      const rawDpr = window.devicePixelRatio || 1;
+      const dpr = mobile
+        ? Math.min(rawDpr, isInteracting ? 1.2 : 1.5)
+        : Math.min(rawDpr, 2);
       clampCamera(W);
       const sc = state.scale;
 
@@ -440,14 +475,32 @@
       const pSEb = proj(LMETA.xmax, LMETA.ymin, -SLAB_DEPTH, W, H, sc);
 
       ctx.save();
-      ctx.filter = "blur(16px)";
-      ctx.fillStyle = "rgba(3, 5, 8, 0.72)";
-      ctx.beginPath();
-      ctx.moveTo(pNWb[0] - 18, pNWb[1] + 22);
-      ctx.lineTo(pSWb[0] - 8,  pSWb[1] + 28);
-      ctx.lineTo(pSEb[0] + 6,  pSEb[1] + 22);
-      ctx.lineTo(pNE[0],       pNE[1] + 36);
-      ctx.closePath(); ctx.fill();
+      if (mobile) {
+        // 移动端避免每帧触发昂贵的 ctx.filter CPU/WebKit 高斯模糊，改用双层柔和投影
+        ctx.fillStyle = "rgba(3, 5, 8, 0.28)";
+        ctx.beginPath();
+        ctx.moveTo(pNWb[0] - 24, pNWb[1] + 28);
+        ctx.lineTo(pSWb[0] - 12, pSWb[1] + 36);
+        ctx.lineTo(pSEb[0] + 12, pSEb[1] + 28);
+        ctx.lineTo(pNE[0] + 6,   pNE[1] + 42);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "rgba(3, 5, 8, 0.42)";
+        ctx.beginPath();
+        ctx.moveTo(pNWb[0] - 14, pNWb[1] + 18);
+        ctx.lineTo(pSWb[0] - 6,  pSWb[1] + 24);
+        ctx.lineTo(pSEb[0] + 4,  pSEb[1] + 18);
+        ctx.lineTo(pNE[0],       pNE[1] + 30);
+        ctx.closePath(); ctx.fill();
+      } else {
+        ctx.filter = "blur(16px)";
+        ctx.fillStyle = "rgba(3, 5, 8, 0.72)";
+        ctx.beginPath();
+        ctx.moveTo(pNWb[0] - 18, pNWb[1] + 22);
+        ctx.lineTo(pSWb[0] - 8,  pSWb[1] + 28);
+        ctx.lineTo(pSEb[0] + 6,  pSEb[1] + 22);
+        ctx.lineTo(pNE[0],       pNE[1] + 36);
+        ctx.closePath(); ctx.fill();
+      }
       ctx.restore();
 
       if (wwReady) drawAffineQuad(ctx, wallWestImg,  pNW, pSW, pNWb);
@@ -612,7 +665,9 @@
         sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         sctx.clearRect(0, 0, W, H);
         sctx.globalCompositeOperation = "source-over";
-        for (const cl of CLOUDS) {
+        const activeCloudCount = mobile ? Math.ceil(CLOUDS.length * 0.55) : CLOUDS.length;
+        for (let ci = 0; ci < activeCloudCount; ci++) {
+          const cl = CLOUDS[ci];
           const edgeFadeE = Math.min(1, Math.max(0, (LMETA.xmax + 300000 - cl.mx) / 360000));
           const edgeFadeW = Math.min(1, Math.max(0, (cl.mx - (LMETA.xmin - 300000)) / 360000));
           const a = cloudFactor * cl.opacity * edgeFadeE * edgeFadeW;
@@ -637,7 +692,9 @@
       // Smoothly Feathered Billowing Morning Clouds (Geographic East -> West!)
       if (cloudFactor > 0.005) {
         ctx.save();
-        for (const cl of CLOUDS) {
+        const activeCloudCount = mobile ? Math.ceil(CLOUDS.length * 0.55) : CLOUDS.length;
+        for (let ci = 0; ci < activeCloudCount; ci++) {
+          const cl = CLOUDS[ci];
           const edgeFadeE = Math.min(1, Math.max(0, (LMETA.xmax + 300000 - cl.mx) / 360000));
           const edgeFadeW = Math.min(1, Math.max(0, (cl.mx - (LMETA.xmin - 300000)) / 360000));
           const a = cloudFactor * cl.opacity * edgeFadeE * edgeFadeW;
@@ -703,11 +760,105 @@
       if (!fromRaf) ensureCloudLoop();
     }
 
+    function zoomAtScreenPoint(factor, mx, my) {
+      const rect = canvas.getBoundingClientRect();
+      const W = rect.width || canvas.clientWidth || 1200;
+      const H = rect.height || canvas.clientHeight || 600;
+      const u0 = (mx - W * 0.5) / state.scale;
+      const v0 = (H * 0.5 - my) / (state.scale * COS45);
+      const wx = state.cx + u0 * COS45 + v0 * SIN45;
+      const wy = state.cy - u0 * SIN45 + v0 * COS45;
+      state.scale *= factor;
+      clampCamera(W);
+      const u1 = (mx - W * 0.5) / state.scale;
+      const v1 = (H * 0.5 - my) / (state.scale * COS45);
+      state.cx = wx - (u1 * COS45 + v1 * SIN45);
+      state.cy = wy - (-u1 * SIN45 + v1 * COS45);
+      render();
+    }
+
+    const activePointers = new Map();
     let dragging = false, lastX = 0, lastY = 0;
-    const onDown = e => { canvas.setPointerCapture(e.pointerId); dragging = true; lastX = e.clientX; lastY = e.clientY; };
+    let downX = 0, downY = 0, movedInGesture = false;
+    let pinchPrevDist = 0, pinchPrevMidX = 0, pinchPrevMidY = 0;
+    let lastTapTs = 0, lastTapX = 0, lastTapY = 0;
+
+    function getTwoPointerMetrics() {
+      const pts = Array.from(activePointers.values());
+      const a = pts[0], b = pts[1];
+      return {
+        dist: Math.hypot(b.x - a.x, b.y - a.y),
+        midX: (a.x + b.x) * 0.5,
+        midY: (a.y + b.y) * 0.5
+      };
+    }
+
+    const onDown = e => {
+      if (opts.onCanvasInteract) opts.onCanvasInteract();
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+      isInteracting = true;
+
+      if (activePointers.size === 1) {
+        dragging = true;
+        movedInGesture = false;
+        downX = lastX = e.clientX;
+        downY = lastY = e.clientY;
+        pinchPrevDist = 0;
+      } else if (activePointers.size === 2) {
+        dragging = false;
+        movedInGesture = true;
+        const m = getTwoPointerMetrics();
+        pinchPrevDist = Math.max(10, m.dist);
+        pinchPrevMidX = m.midX;
+        pinchPrevMidY = m.midY;
+      }
+    };
+
     const onMove = e => {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+
+      if (activePointers.size >= 2) {
+        const m = getTwoPointerMetrics();
+        const rect = canvas.getBoundingClientRect();
+        const W = rect.width || canvas.clientWidth || 1200;
+        const H = rect.height || canvas.clientHeight || 600;
+        const dmx = m.midX - pinchPrevMidX;
+        const dmy = m.midY - pinchPrevMidY;
+        if (dmx !== 0 || dmy !== 0) {
+          const du = -dmx / state.scale;
+          const dv = dmy / (state.scale * COS45);
+          state.cx += du * COS45 + dv * SIN45;
+          state.cy += -du * SIN45 + dv * COS45;
+        }
+        const nextDist = Math.max(10, m.dist);
+        const ratio = pinchPrevDist > 0 ? (nextDist / pinchPrevDist) : 1;
+        pinchPrevDist = nextDist;
+        pinchPrevMidX = m.midX;
+        pinchPrevMidY = m.midY;
+
+        if (Math.abs(ratio - 1) > 0.002) {
+          const mx = m.midX - rect.left;
+          const my = m.midY - rect.top;
+          const u0 = (mx - W * 0.5) / state.scale;
+          const v0 = (H * 0.5 - my) / (state.scale * COS45);
+          const wx = state.cx + u0 * COS45 + v0 * SIN45;
+          const wy = state.cy - u0 * SIN45 + v0 * COS45;
+          state.scale *= ratio;
+          clampCamera(W);
+          const u1 = (mx - W * 0.5) / state.scale;
+          const v1 = (H * 0.5 - my) / (state.scale * COS45);
+          state.cx = wx - (u1 * COS45 + v1 * SIN45);
+          state.cy = wy - (-u1 * SIN45 + v1 * COS45);
+        }
+        render();
+        return;
+      }
+
       if (!dragging) return;
       const dsx = e.clientX - lastX, dsy = e.clientY - lastY;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) movedInGesture = true;
       lastX = e.clientX; lastY = e.clientY;
       const du = -dsx / state.scale;
       const dv =  dsy / (state.scale * COS45);
@@ -715,23 +866,52 @@
       state.cy += -du * SIN45 + dv * COS45;
       render();
     };
-    const onUp = () => { dragging = false; };
+
+    const onUp = e => {
+      const wasTouch = e && e.pointerType === "touch";
+      if (e && activePointers.has(e.pointerId)) {
+        activePointers.delete(e.pointerId);
+      } else if (!e) {
+        activePointers.clear();
+      }
+
+      if (activePointers.size === 1) {
+        // 双指松开剩一根手指时平滑切换回单指平移
+        const rem = activePointers.values().next().value;
+        dragging = true;
+        pinchPrevDist = 0;
+        lastX = rem.x;
+        lastY = rem.y;
+        return;
+      }
+
+      if (activePointers.size === 0) {
+        if (wasTouch && !movedInGesture && e) {
+          const now = Date.now();
+          if (now - lastTapTs < 300 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 36) {
+            const rect = canvas.getBoundingClientRect();
+            const W = rect.width || canvas.clientWidth || 1200;
+            const factor = state.scale >= getMaxScale(W) * 0.85 ? 0.62 : 1.55;
+            zoomAtScreenPoint(factor, e.clientX - rect.left, e.clientY - rect.top);
+            lastTapTs = 0;
+          } else {
+            lastTapTs = now;
+            lastTapX = e.clientX;
+            lastTapY = e.clientY;
+          }
+        }
+        dragging = false;
+        pinchPrevDist = 0;
+        isInteracting = false;
+        scheduleCrispRedraw();
+      }
+    };
+
     const onWheel = e => {
       e.preventDefault();
+      if (opts.onCanvasInteract) opts.onCanvasInteract();
       const rect = canvas.getBoundingClientRect();
-      const W = rect.width, H = rect.height;
-      const mx = e.clientX - rect.left, my = e.clientY - rect.top;
-      const u0 = (mx - W * 0.5) / state.scale;
-      const v0 = (H * 0.5 - my) / (state.scale * COS45);
-      const wx = state.cx + u0 * COS45 + v0 * SIN45;
-      const wy = state.cy - u0 * SIN45 + v0 * COS45;
-      state.scale *= e.deltaY > 0 ? 0.88 : 1.14;
-      clampCamera(W);
-      const u1 = (mx - W * 0.5) / state.scale;
-      const v1 = (H * 0.5 - my) / (state.scale * COS45);
-      state.cx = wx - (u1 * COS45 + v1 * SIN45);
-      state.cy = wy - (-u1 * SIN45 + v1 * COS45);
-      render();
+      zoomAtScreenPoint(e.deltaY > 0 ? 0.88 : 1.14, e.clientX - rect.left, e.clientY - rect.top);
     };
     const heldMoveKeys = new Set();
     let panRaf = null, panLastTs = 0;
@@ -801,19 +981,24 @@
     };
     const onVisChange = () => { if (document.hidden) stopWasdPan(); };
     const onResize = () => render();
+    const onOrient = () => setTimeout(() => { if (!destroyed) render(); }, 120);
 
     canvas.addEventListener("pointerdown", onDown);
     canvas.addEventListener("pointermove", onMove);
     canvas.addEventListener("pointerup", onUp);
-    canvas.addEventListener("pointerleave", onUp);
+    canvas.addEventListener("pointercancel", onUp);
+    canvas.addEventListener("lostpointercapture", onUp);
     canvas.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", stopWasdPan);
     document.addEventListener("visibilitychange", onVisChange);
     window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onOrient);
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", onResize);
 
-    state.scale = getMinScale(canvas.clientWidth || window.innerWidth || 1200) * 1.65;
+    const initVw = canvas.clientWidth || window.innerWidth || 1200;
+    state.scale = getMinScale(initVw) * (initVw <= 560 ? 1.45 : 1.65);
     render();
 
     return {
@@ -824,21 +1009,30 @@
           render();
         }
       },
+      zoomBy(factor) {
+        const W = canvas.clientWidth || 1200;
+        const H = canvas.clientHeight || 600;
+        zoomAtScreenPoint(factor, W * 0.5, H * 0.5);
+      },
       resize() { render(); },
       destroy() {
         destroyed = true;
         stopWasdPan();
+        if (crispTimer) { clearTimeout(crispTimer); crispTimer = null; }
         if (cloudRaf) { cancelAnimationFrame(cloudRaf); cloudRaf = null; }
         canvas.removeEventListener("pointerdown", onDown);
         canvas.removeEventListener("pointermove", onMove);
         canvas.removeEventListener("pointerup", onUp);
-        canvas.removeEventListener("pointerleave", onUp);
+        canvas.removeEventListener("pointercancel", onUp);
+        canvas.removeEventListener("lostpointercapture", onUp);
         canvas.removeEventListener("wheel", onWheel);
         window.removeEventListener("keydown", onKeyDown);
         window.removeEventListener("keyup", onKeyUp);
         window.removeEventListener("blur", stopWasdPan);
         document.removeEventListener("visibilitychange", onVisChange);
         window.removeEventListener("resize", onResize);
+        window.removeEventListener("orientationchange", onOrient);
+        if (window.visualViewport) window.visualViewport.removeEventListener("resize", onResize);
         canvas.width = 0; canvas.height = 0;
         shadowCanvas.width = 0; shadowCanvas.height = 0;
         maskCanvas.width = 0; maskCanvas.height = 0;
@@ -856,10 +1050,8 @@
   let activeFsCleanup = null;
 
   function setupFullscreenControl(mountEl, getEngine) {
-    const fsBtn = mountEl.querySelector("#d25FsBtn");
-    if (!fsBtn) return null;
-    const fsTxt = fsBtn.querySelector(".d25-fs-txt");
-    const fsIco = fsBtn.querySelector(".d25-fs-ico");
+    const fsBtns = Array.from(mountEl.querySelectorAll("#d25FsBtn, #d25MobileFsBtn"));
+    if (!fsBtns.length) return null;
     const EXPAND_PATH = '<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/>';
     const SHRINK_PATH = '<path d="M6 2v4H2M10 6V2h4M10 14v-4h4M6 10v4H2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/>';
 
@@ -867,11 +1059,16 @@
     function applyFs(next) {
       isFs = !!next;
       mountEl.classList.toggle("is-fullscreen", isFs);
+      document.documentElement.classList.toggle("d25-fs-lock", isFs);
       document.body.classList.toggle("d25-fs-lock", isFs);
-      fsBtn.classList.toggle("is-on", isFs);
-      fsBtn.setAttribute("aria-pressed", isFs ? "true" : "false");
-      if (fsTxt) fsTxt.textContent = isFs ? "小屏" : "全屏";
-      if (fsIco) fsIco.innerHTML = isFs ? SHRINK_PATH : EXPAND_PATH;
+      fsBtns.forEach(btn => {
+        btn.classList.toggle("is-on", isFs);
+        btn.setAttribute("aria-pressed", isFs ? "true" : "false");
+        const fsTxt = btn.querySelector(".d25-fs-txt");
+        const fsIco = btn.querySelector(".d25-fs-ico");
+        if (fsTxt) fsTxt.textContent = isFs ? "退出" : "全屏";
+        if (fsIco) fsIco.innerHTML = isFs ? SHRINK_PATH : EXPAND_PATH;
+      });
       const eng = getEngine();
       if (eng) requestAnimationFrame(() => eng.resize());
     }
@@ -879,11 +1076,11 @@
     const onKeyDown = e => {
       if (isFs && e.key === "Escape") applyFs(false);
     };
-    fsBtn.addEventListener("click", onClick);
+    fsBtns.forEach(btn => btn.addEventListener("click", onClick));
     window.addEventListener("keydown", onKeyDown);
     return () => {
       if (isFs) applyFs(false);
-      fsBtn.removeEventListener("click", onClick);
+      fsBtns.forEach(btn => btn.removeEventListener("click", onClick));
       window.removeEventListener("keydown", onKeyDown);
     };
   }
@@ -1132,7 +1329,7 @@
           </div>
         </div>
 
-        <!-- 右下角：三个图层显示开关（云层 / 边界 / 邻国阴影，统一深色橙条风格） -->
+        <!-- 右下角：三个图层显示开关（云层 / 边界 / 邻国阴影，统一深色橙条风格；移动端收纳为点击弹出的抽屉） -->
         <div class="d25-layer-dock" id="d25LayerDock">
           <span class="d25-ratio-accent" aria-hidden="true"></span>
           <button type="button" class="d25-layer-btn is-on" data-layer="showClouds" aria-pressed="true"><span class="d25-layer-dot"></span>云层</button>
@@ -1140,6 +1337,22 @@
           <button type="button" class="d25-layer-btn is-on" data-layer="showNeighborShadow" aria-pressed="true"><span class="d25-layer-dot"></span>邻国阴影</button>
           <span class="d25-layer-sep" aria-hidden="true"></span>
           <button type="button" class="d25-fs-btn" id="d25FsBtn" aria-pressed="false" title="切换全屏 / 小屏 (Esc 退出)">
+            <svg class="d25-fs-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></svg>
+            <span class="d25-fs-txt">全屏</span>
+          </button>
+        </div>
+
+        <!-- 移动端专属：右侧缩放按钮 + 右下角精简动作栏（图例 / 图层 / 全屏） -->
+        <div class="d25-zoom-dock" aria-label="地图缩放控制">
+          <button type="button" class="d25-zoom-btn" id="d25ZoomInBtn" aria-label="放大地图">+</button>
+          <button type="button" class="d25-zoom-btn" id="d25ZoomOutBtn" aria-label="缩小地图">−</button>
+        </div>
+
+        <div class="d25-mobile-actions" id="d25MobileActions">
+          <span class="d25-ratio-accent" aria-hidden="true"></span>
+          <button type="button" class="d25-mob-btn" id="d25LegendToggleBtn" aria-expanded="false">图例</button>
+          <button type="button" class="d25-mob-btn" id="d25LayerToggleBtn" aria-expanded="false">图层</button>
+          <button type="button" class="d25-mob-btn d25-mob-fs-btn" id="d25MobileFsBtn" aria-pressed="false">
             <svg class="d25-fs-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></svg>
             <span class="d25-fs-txt">全屏</span>
           </button>
@@ -1173,6 +1386,26 @@
         const dateEl = mountEl.querySelector("#d25DateVal");
         if (dateEl) dateEl.textContent = data.dateEn;
 
+        const legendStack = mountEl.querySelector(".d25-legend-stack");
+        const layerDock = mountEl.querySelector("#d25LayerDock");
+        const legendToggleBtn = mountEl.querySelector("#d25LegendToggleBtn");
+        const layerToggleBtn = mountEl.querySelector("#d25LayerToggleBtn");
+        const zoomInBtn = mountEl.querySelector("#d25ZoomInBtn");
+        const zoomOutBtn = mountEl.querySelector("#d25ZoomOutBtn");
+
+        function closeMobileDrawers() {
+          if (legendStack) legendStack.classList.remove("is-mobile-open");
+          if (layerDock) layerDock.classList.remove("is-mobile-open");
+          if (legendToggleBtn) {
+            legendToggleBtn.classList.remove("is-on");
+            legendToggleBtn.setAttribute("aria-expanded", "false");
+          }
+          if (layerToggleBtn) {
+            layerToggleBtn.classList.remove("is-on");
+            layerToggleBtn.setAttribute("aria-expanded", "false");
+          }
+        }
+
         const canvas = mountEl.querySelector("#d25Canvas");
         activeEngine = createEngine(canvas, {
           lmeta: data.lmeta,
@@ -1182,7 +1415,8 @@
           mapSrc: "assets/density/basemap.webp",
           neighborMaskSrc: "assets/density/neighbor_mask.webp",
           westSrc: "assets/density/wall_west.webp",
-          southSrc: "assets/density/wall_south.webp"
+          southSrc: "assets/density/wall_south.webp",
+          onCanvasInteract: closeMobileDrawers
         });
 
         bindToggleSwitch(mountEl, nextMode => {
@@ -1196,6 +1430,36 @@
             if (activeEngine) activeEngine.setLayer(btn.dataset.layer, next);
           });
         });
+        if (legendToggleBtn && legendStack) {
+          legendToggleBtn.addEventListener("click", e => {
+            e.stopPropagation();
+            const willOpen = !legendStack.classList.contains("is-mobile-open");
+            closeMobileDrawers();
+            if (willOpen) {
+              legendStack.classList.add("is-mobile-open");
+              legendToggleBtn.classList.add("is-on");
+              legendToggleBtn.setAttribute("aria-expanded", "true");
+            }
+          });
+        }
+        if (layerToggleBtn && layerDock) {
+          layerToggleBtn.addEventListener("click", e => {
+            e.stopPropagation();
+            const willOpen = !layerDock.classList.contains("is-mobile-open");
+            closeMobileDrawers();
+            if (willOpen) {
+              layerDock.classList.add("is-mobile-open");
+              layerToggleBtn.classList.add("is-on");
+              layerToggleBtn.setAttribute("aria-expanded", "true");
+            }
+          });
+        }
+        if (zoomInBtn) {
+          zoomInBtn.addEventListener("click", () => { if (activeEngine) activeEngine.zoomBy(1.26); });
+        }
+        if (zoomOutBtn) {
+          zoomOutBtn.addEventListener("click", () => { if (activeEngine) activeEngine.zoomBy(0.79); });
+        }
         activeFsCleanup = setupFullscreenControl(mountEl, () => activeEngine);
       } catch (err) {
         if (loader) loader.textContent = (err && err.code === "AUTH_HOST") ? "当前域名未授权访问地图数据" : "2.5D 沙盘数据加载失败";

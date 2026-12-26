@@ -12,10 +12,26 @@ const SITE_CONFIG = {
     mapDir: "maps",
     prebuiltExt: "webp",
 
-    // Canvas 渲染显存上限控制（防止 20MB 超大 JPEG 触发 GPU 纹理分片抖动与卡顿）
+    // Canvas 渲染显存上限控制（防止 20MB 超大 JPEG 触发 GPU 纹理分片抖动与卡顿；移动端自动下调保护 iOS Safari 显存）
     normalMaxBitmapWidth: 2048,
-    zoomMaxBitmapWidth: 4096
+    zoomMaxBitmapWidth: 4096,
+    mobileNormalMaxBitmapWidth: 1600,
+    mobileZoomMaxBitmapWidth: 2880
 };
+
+const IS_TOUCH_DEVICE = (() => {
+    try {
+        return (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ||
+            ("ontouchstart" in window) ||
+            (navigator.maxTouchPoints > 0);
+    } catch (_) {
+        return false;
+    }
+})();
+
+function isMobileViewport() {
+    return window.innerWidth <= 860 || (IS_TOUCH_DEVICE && Math.min(window.innerWidth, window.innerHeight) <= 860);
+}
 
 // ================= 1. 分类模组专属数据结构（已修复 7 处缺失与 1 处重复） =================
 const mapProjectData = [
@@ -271,9 +287,21 @@ const CanvasMapViewer = (() => {
     let rafId = 0;
     let isFallbackMode = false;
 
+    function getEffectiveDpr() {
+        const raw = window.devicePixelRatio || 1;
+        return isMobileViewport() ? Math.min(raw, 1.5) : Math.min(raw, 2);
+    }
+
+    function getBitmapCap(wantZoomRes) {
+        if (isMobileViewport()) {
+            return wantZoomRes ? SITE_CONFIG.mobileZoomMaxBitmapWidth : SITE_CONFIG.mobileNormalMaxBitmapWidth;
+        }
+        return wantZoomRes ? SITE_CONFIG.zoomMaxBitmapWidth : SITE_CONFIG.normalMaxBitmapWidth;
+    }
+
     function syncCanvasSize() {
         const rect = viewerWindow.getBoundingClientRect();
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = getEffectiveDpr();
         const w = Math.max(1, Math.round(rect.width * dpr));
         const h = Math.max(1, Math.round(rect.height * dpr));
         if (canvas.width !== w || canvas.height !== h) {
@@ -304,7 +332,7 @@ const CanvasMapViewer = (() => {
 
         if (!currentBitmap) return;
 
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = getEffectiveDpr();
         const iw = currentBitmap.width;
         const ih = currentBitmap.height;
 
@@ -462,9 +490,7 @@ const CanvasMapViewer = (() => {
             if (token !== currentLoadToken || controller.signal.aborted) return;
 
             currentBlob = blob;
-            const capWidth = wantZoomRes
-                ? SITE_CONFIG.zoomMaxBitmapWidth
-                : SITE_CONFIG.normalMaxBitmapWidth;
+            const capWidth = getBitmapCap(wantZoomRes);
 
             const bmp = await decodeBlobWithCap(blob, capWidth);
             if (token !== currentLoadToken || controller.signal.aborted) {
@@ -498,7 +524,8 @@ const CanvasMapViewer = (() => {
             scheduleRender();
             return;
         }
-        if (currentBitmapMaxW >= SITE_CONFIG.zoomMaxBitmapWidth) {
+        const targetZoomCap = getBitmapCap(true);
+        if (currentBitmapMaxW >= targetZoomCap) {
             scheduleRender();
             return;
         }
@@ -512,14 +539,14 @@ const CanvasMapViewer = (() => {
         loaderEl.textContent = "提升高清细节中...";
         loaderEl.classList.remove("hidden");
         try {
-            const hiBmp = await decodeBlobWithCap(currentBlob, SITE_CONFIG.zoomMaxBitmapWidth);
+            const hiBmp = await decodeBlobWithCap(currentBlob, targetZoomCap);
             if (token !== currentLoadToken) {
                 hiBmp.close();
                 return;
             }
             releaseBitmapOnly();
             currentBitmap = hiBmp;
-            currentBitmapMaxW = SITE_CONFIG.zoomMaxBitmapWidth;
+            currentBitmapMaxW = targetZoomCap;
             loaderEl.classList.add("hidden");
             scheduleRender();
         } catch (_) {
@@ -530,29 +557,35 @@ const CanvasMapViewer = (() => {
 
     async function downgradeFromZoomMode() {
         resetTransform();
-        if (isFallbackMode || !currentBlob || currentBitmapMaxW <= SITE_CONFIG.normalMaxBitmapWidth) {
+        const targetNormalCap = getBitmapCap(false);
+        if (isFallbackMode || !currentBlob || currentBitmapMaxW <= targetNormalCap) {
             scheduleRender();
             return;
         }
         const token = currentLoadToken;
         try {
-            const normalBmp = await decodeBlobWithCap(currentBlob, SITE_CONFIG.normalMaxBitmapWidth);
+            const normalBmp = await decodeBlobWithCap(currentBlob, targetNormalCap);
             if (token !== currentLoadToken) {
                 normalBmp.close();
                 return;
             }
             releaseBitmapOnly();
             currentBitmap = normalBmp;
-            currentBitmapMaxW = SITE_CONFIG.normalMaxBitmapWidth;
+            currentBitmapMaxW = targetNormalCap;
             scheduleRender();
         } catch (_) {
             scheduleRender();
         }
     }
 
-    window.addEventListener("resize", () => {
+    function handleViewportChange() {
         if (currentBitmap || isFallbackMode) scheduleRender();
-    });
+    }
+    window.addEventListener("resize", handleViewportChange);
+    window.addEventListener("orientationchange", () => setTimeout(handleViewportChange, 120));
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", handleViewportChange);
+    }
 
     return {
         loadMap,
@@ -591,6 +624,10 @@ let dragStartX = 0, dragStartY = 0;
 let originTx = 0, originTy = 0;
 let pinchStartDist = 0;
 let pinchStartScale = 1;
+let pinchPrevMidX = 0, pinchPrevMidY = 0;
+let swipeStartX = 0, swipeStartY = 0, swipeActive = false;
+let lastTouchTapTs = 0, lastTouchTapX = 0, lastTouchTapY = 0;
+let suppressNextClickTs = 0;
 
 const topBrandHome = document.getElementById("topBrandHome");
 const liveDateEl = document.getElementById("liveDate");
@@ -1040,14 +1077,23 @@ function selectMapByIndex(index, syncHash = true) {
 }
 
 // ================= 9. 放大模式切换 =================
+function updateZoomToggleLabel() {
+    if (isMaxZoom) {
+        zoomToggleBtn.textContent = isMobileViewport() ? "✕ 退出放大" : "❌ 取消放大 (Esc)";
+    } else {
+        zoomToggleBtn.textContent = isMobileViewport() ? "🔍 全屏缩放" : "🔍 点击放大";
+    }
+}
+
 function setMaxZoomMode(enable) {
     if (isMaxZoom === enable) return;
     isMaxZoom = enable;
 
     if (isMaxZoom) {
+        document.documentElement.classList.add("max-zoom-mode");
         document.body.classList.add("max-zoom-mode");
         zoomWindow.classList.add("zoom-window-active");
-        zoomToggleBtn.textContent = "❌ 取消放大 (Esc)";
+        updateZoomToggleLabel();
 
         document.getElementById("topBar").classList.add("hidden");
         document.getElementById("wrapperHeaderZone").classList.add("hidden");
@@ -1059,9 +1105,10 @@ function setMaxZoomMode(enable) {
             CanvasMapViewer.upgradeForZoomMode(activeFront.id, activeDates[activeMapIndex]);
         }
     } else {
+        document.documentElement.classList.remove("max-zoom-mode");
         document.body.classList.remove("max-zoom-mode");
         zoomWindow.classList.remove("zoom-window-active", "is-dragging");
-        zoomToggleBtn.textContent = "🔍 点击放大";
+        updateZoomToggleLabel();
 
         document.getElementById("topBar").classList.remove("hidden");
         document.getElementById("wrapperHeaderZone").classList.remove("hidden");
@@ -1111,6 +1158,7 @@ function setupEventListeners() {
     });
 
     zoomWindow.addEventListener("click", (e) => {
+        if (Date.now() - suppressNextClickTs < 420) return;
         if (e.target.closest(".zoom-controls-group") || e.target.closest(".arrow-btn")) return;
         if (!isMaxZoom && !hasMovedDuringDrag) {
             setMaxZoomMode(true);
@@ -1163,34 +1211,46 @@ function setupEventListeners() {
     });
 
     zoomWindow.addEventListener("touchstart", (e) => {
-        if (!isMaxZoom) return;
-        if (e.touches.length === 1) {
-            const { translateX, translateY } = CanvasMapViewer.getTransform();
-            isPointerDown = true;
-            dragStartX = e.touches[0].clientX;
-            dragStartY = e.touches[0].clientY;
-            originTx = translateX;
-            originTy = translateY;
-            zoomWindow.classList.add("is-dragging");
-        } else if (e.touches.length === 2) {
+        if (e.target.closest(".zoom-controls-group") || e.target.closest(".arrow-btn")) return;
+        if (e.touches.length === 2) {
+            // 非放大态下双指捏合，自动切入全屏缩放模式
+            if (!isMaxZoom) setMaxZoomMode(true);
             isPointerDown = false;
+            swipeActive = false;
+            hasMovedDuringDrag = true;
             pinchStartDist = Math.hypot(
                 e.touches[0].clientX - e.touches[1].clientX,
                 e.touches[0].clientY - e.touches[1].clientY
             );
             pinchStartScale = CanvasMapViewer.getTransform().scale;
+            pinchPrevMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+            pinchPrevMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+            return;
+        }
+        if (e.touches.length === 1) {
+            const t = e.touches[0];
+            hasMovedDuringDrag = false;
+            if (isMaxZoom) {
+                const { translateX, translateY } = CanvasMapViewer.getTransform();
+                isPointerDown = true;
+                swipeActive = false;
+                dragStartX = t.clientX;
+                dragStartY = t.clientY;
+                originTx = translateX;
+                originTy = translateY;
+                zoomWindow.classList.add("is-dragging");
+            } else {
+                // 普通预览态支持左右滑动切换上一期 / 下一期地图
+                isPointerDown = false;
+                swipeActive = true;
+                swipeStartX = t.clientX;
+                swipeStartY = t.clientY;
+            }
         }
     }, { passive: true });
 
     zoomWindow.addEventListener("touchmove", (e) => {
-        if (!isMaxZoom) return;
-        if (e.touches.length === 1 && isPointerDown) {
-            e.preventDefault();
-            CanvasMapViewer.panBy(
-                originTx + (e.touches[0].clientX - dragStartX),
-                originTy + (e.touches[0].clientY - dragStartY)
-            );
-        } else if (e.touches.length === 2 && pinchStartDist > 0) {
+        if (e.touches.length === 2 && pinchStartDist > 0) {
             e.preventDefault();
             const dist = Math.hypot(
                 e.touches[0].clientX - e.touches[1].clientX,
@@ -1198,15 +1258,97 @@ function setupEventListeners() {
             );
             const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
             const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+            const { translateX, translateY } = CanvasMapViewer.getTransform();
+            CanvasMapViewer.panBy(translateX + (midX - pinchPrevMidX), translateY + (midY - pinchPrevMidY));
+            pinchPrevMidX = midX;
+            pinchPrevMidY = midY;
             CanvasMapViewer.zoomAtPoint(pinchStartScale * (dist / pinchStartDist), midX, midY);
+            return;
+        }
+        if (e.touches.length === 1 && isMaxZoom && isPointerDown) {
+            const dx = e.touches[0].clientX - dragStartX;
+            const dy = e.touches[0].clientY - dragStartY;
+            if (Math.hypot(dx, dy) > 5) hasMovedDuringDrag = true;
+            e.preventDefault();
+            CanvasMapViewer.panBy(originTx + dx, originTy + dy);
+            return;
+        }
+        if (e.touches.length === 1 && !isMaxZoom && swipeActive) {
+            const dx = e.touches[0].clientX - swipeStartX;
+            const dy = e.touches[0].clientY - swipeStartY;
+            if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+                hasMovedDuringDrag = true;
+                e.preventDefault();
+            }
         }
     }, { passive: false });
 
-    zoomWindow.addEventListener("touchend", () => {
+    zoomWindow.addEventListener("touchend", (e) => {
+        if (e.target.closest(".zoom-controls-group") || e.target.closest(".arrow-btn")) return;
+
+        // 双指松开剩一根手指时平滑衔接单指平移，避免跳动
+        if (e.touches.length === 1 && isMaxZoom) {
+            pinchStartDist = 0;
+            const { translateX, translateY } = CanvasMapViewer.getTransform();
+            isPointerDown = true;
+            dragStartX = e.touches[0].clientX;
+            dragStartY = e.touches[0].clientY;
+            originTx = translateX;
+            originTy = translateY;
+            return;
+        }
+
+        if (e.touches.length === 0) {
+            const changed = e.changedTouches && e.changedTouches[0];
+            if (!isMaxZoom && swipeActive && changed) {
+                const dx = changed.clientX - swipeStartX;
+                const dy = changed.clientY - swipeStartY;
+                if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.45 && activeFront) {
+                    suppressNextClickTs = Date.now();
+                    if (dx < 0 && activeMapIndex < activeDates.length - 1) {
+                        selectMapByIndex(activeMapIndex + 1, true);
+                    } else if (dx > 0 && activeMapIndex > 0) {
+                        selectMapByIndex(activeMapIndex - 1, true);
+                    }
+                }
+            } else if (isMaxZoom && !hasMovedDuringDrag && pinchStartDist === 0 && changed) {
+                // 放大模式下双击屏幕切换 2.4x / 1x
+                const now = Date.now();
+                const distTap = Math.hypot(changed.clientX - lastTouchTapX, changed.clientY - lastTouchTapY);
+                if (now - lastTouchTapTs < 300 && distTap < 36) {
+                    suppressNextClickTs = now;
+                    const { scale } = CanvasMapViewer.getTransform();
+                    if (scale > 1.05) {
+                        CanvasMapViewer.resetTransform();
+                    } else {
+                        CanvasMapViewer.zoomAtPoint(2.4, changed.clientX, changed.clientY);
+                    }
+                    lastTouchTapTs = 0;
+                } else {
+                    lastTouchTapTs = now;
+                    lastTouchTapX = changed.clientX;
+                    lastTouchTapY = changed.clientY;
+                }
+            }
+
+            isPointerDown = false;
+            swipeActive = false;
+            pinchStartDist = 0;
+            zoomWindow.classList.remove("is-dragging");
+            setTimeout(() => { hasMovedDuringDrag = false; }, 60);
+        }
+    });
+
+    zoomWindow.addEventListener("touchcancel", () => {
         isPointerDown = false;
+        swipeActive = false;
         pinchStartDist = 0;
+        hasMovedDuringDrag = false;
         zoomWindow.classList.remove("is-dragging");
     });
+
+    updateZoomToggleLabel();
+    window.addEventListener("resize", updateZoomToggleLabel);
 
     window.addEventListener("keydown", (e) => {
         if (currentView !== "detail" || !activeFront) return;

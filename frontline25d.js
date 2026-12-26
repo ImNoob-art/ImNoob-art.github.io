@@ -2387,12 +2387,36 @@
       tCtx.restore();
     }
 
+    const IS_COARSE = !!(
+      (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ||
+      ("ontouchstart" in window) ||
+      (navigator.maxTouchPoints > 0)
+    );
+    let isInteracting = false;
+    let crispTimer = null;
+
+    function isMobilePerf(W) {
+      return IS_COARSE || (W || canvas.clientWidth || window.innerWidth) <= 860;
+    }
+
+    function scheduleCrispRedraw() {
+      if (crispTimer) clearTimeout(crispTimer);
+      crispTimer = setTimeout(() => {
+        crispTimer = null;
+        if (!destroyed && !isInteracting) render();
+      }, 110);
+    }
+
     function render() {
       if (destroyed) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const W = canvas.clientWidth;
       const H = canvas.clientHeight;
       if (!W || !H) return;
+      const mobile = isMobilePerf(W);
+      const rawDpr = window.devicePixelRatio || 1;
+      const dpr = mobile
+        ? Math.min(rawDpr, isInteracting ? 1.2 : 1.5)
+        : Math.min(rawDpr, 2);
       clampCamera(W, H);
       const cw = Math.round(W * dpr);
       const ch = Math.round(H * dpr);
@@ -2408,6 +2432,12 @@
       let W = liveW, H = liveH;
       if (exportOpts.aspect === "16:9") { W = 1280; H = 720; }
       else if (exportOpts.aspect === "4:3") { W = 1200; H = 900; }
+      else if (W < 760) {
+        // 竖屏手机导出当前视口时按同比例放大底板，保证清晰度且避免图例与水印重叠
+        const up = 760 / W;
+        W = 760;
+        H = Math.round(H * up);
+      }
 
       const dpr = exportOpts.dpr || 1.5;
       targetCanvas.width = Math.round(W * dpr);
@@ -2477,10 +2507,11 @@
       flyRaf = requestAnimationFrame(step);
     }
 
-    function hitTest(mx, my) {
+    function hitTest(mx, my, touchSlop = 0) {
+      const pad = touchSlop > 0 ? touchSlop : 0;
       for (let i = lastFlagHits.length - 1; i >= 0; i--) {
         const h = lastFlagHits[i];
-        if (mx >= h.box[0] && mx <= h.box[2] && my >= h.box[1] && my <= h.box[3]) {
+        if (mx >= h.box[0] - pad && mx <= h.box[2] + pad && my >= h.box[1] - pad && my <= h.box[3] + pad) {
           return { kind: "unit", uid: h.uid };
         }
       }
@@ -2490,10 +2521,26 @@
           return { kind: "unit", uid: item.uid };
         }
       }
+      if (pad > 0) {
+        let bestUid = null;
+        let bestDist = pad + 4;
+        for (let i = lastFlatHits.length - 1; i >= 0; i--) {
+          const q = lastFlatHits[i].quad;
+          for (let j = 0; j < 4; j++) {
+            const p1 = q[j], p2 = q[(j + 1) % 4];
+            const d = distPointToSeg(mx, my, p1[0], p1[1], p2[0], p2[1]);
+            if (d < bestDist) {
+              bestDist = d;
+              bestUid = lastFlatHits[i].uid;
+            }
+          }
+        }
+        if (bestUid) return { kind: "unit", uid: bestUid };
+      }
       if (state.sandboxMode) {
         for (let i = lastHiddenHits.length - 1; i >= 0; i--) {
           const h = lastHiddenHits[i];
-          if (Math.hypot(mx - h.x, my - h.y) <= h.r) {
+          if (Math.hypot(mx - h.x, my - h.y) <= h.r + pad) {
             return { kind: "hidden_unit", uid: h.uid };
           }
         }
@@ -2501,13 +2548,14 @@
       return null;
     }
 
-    function hitTestCustomArrow(mx, my, W, H, sc) {
+    function hitTestCustomArrow(mx, my, W, H, sc, touchSlop = 0) {
+      const tol = 15 + (touchSlop > 0 ? touchSlop : 0);
       for (let idx = state.customArrows.length - 1; idx >= 0; idx--) {
         const pts = state.customArrows[idx].pts;
         for (let i = 0; i < pts.length - 1; i++) {
           const [x1, y1] = proj(pts[i][0], pts[i][1], GRID_Z + 140, W, H, sc);
           const [x2, y2] = proj(pts[i + 1][0], pts[i + 1][1], GRID_Z + 140, W, H, sc);
-          if (distPointToSeg(mx, my, x1, y1, x2, y2) <= 15) {
+          if (distPointToSeg(mx, my, x1, y1, x2, y2) <= tol) {
             return idx;
           }
         }
@@ -2515,22 +2563,92 @@
       return -1;
     }
 
-    let dragMode = null; // "pan" | "rotate" | "unit_drag" | "arrow_draw"
+    function zoomAtScreenPoint(factor, mx, my) {
+      const rect = canvas.getBoundingClientRect();
+      const W = rect.width || canvas.clientWidth || 1280;
+      const H = rect.height || canvas.clientHeight || 720;
+      const [wx, wy] = screenToWorldAtZ(mx, my, 0, W, H, state.scale);
+      state.scale *= factor;
+      clampCamera(W, H);
+      const cosY = Math.cos(state.yaw);
+      const sinY = Math.sin(state.yaw);
+      const u1 = (mx - W * 0.5) / state.scale;
+      const v1 = (H * 0.5 - my) / (state.scale * COS_P);
+      state.cx = wx - (u1 * cosY + v1 * sinY);
+      state.cy = wy - (-u1 * sinY + v1 * cosY);
+      render();
+    }
+
+    const activePointers = new Map();
+    let dragMode = null; // "pan" | "rotate" | "unit_drag" | "arrow_draw" | "pinch_rotate"
     let moved = false, lastX = 0, lastY = 0;
     let downX = 0, downY = 0;
     let pendingUnitUid = null;
+    let pinchPrevDist = 0, pinchPrevAngle = 0, pinchPrevMidX = 0, pinchPrevMidY = 0;
+    let pinchRotAccum = 0, pinchRotUnlocked = false;
+    let longPressTimer = null, longPressFired = false;
+    let lastTapTs = 0, lastTapX = 0, lastTapY = 0;
+
+    function clearLongPress() {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    }
+
+    function getTwoPointerMetrics() {
+      const pts = Array.from(activePointers.values());
+      const a = pts[0], b = pts[1];
+      return {
+        dist: Math.hypot(b.x - a.x, b.y - a.y),
+        angle: Math.atan2(b.y - a.y, b.x - a.x),
+        midX: (a.x + b.x) * 0.5,
+        midY: (a.y + b.y) * 0.5
+      };
+    }
 
     const onContextMenu = e => e.preventDefault();
     const onDown = e => {
       if (flyRaf) { cancelAnimationFrame(flyRaf); flyRaf = null; }
       if (opts.onDismissMenus) opts.onDismissMenus();
-      canvas.setPointerCapture(e.pointerId);
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+
+      const isTouch = e.pointerType === "touch";
+      const slop = isTouch ? 10 : 0;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+      isInteracting = true;
+
+      // 双指触控：立即接管为双指缩放 + 双指平移 + 双指扭转旋转（推演态同样可用！）
+      if (activePointers.size >= 2) {
+        clearLongPress();
+        longPressFired = false;
+        if (dragMode === "arrow_draw") {
+          state.drawingArrow = null;
+        }
+        if (dragMode === "unit_drag") {
+          state.draggingUnit = null;
+          pendingUnitUid = null;
+        }
+        dragMode = "pinch_rotate";
+        moved = true;
+        const m = getTwoPointerMetrics();
+        pinchPrevDist = Math.max(12, m.dist);
+        pinchPrevAngle = m.angle;
+        pinchPrevMidX = m.midX;
+        pinchPrevMidY = m.midY;
+        pinchRotAccum = 0;
+        pinchRotUnlocked = false;
+        render();
+        return;
+      }
+
       const rect = canvas.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
       const W = rect.width, H = rect.height;
 
       moved = false;
+      longPressFired = false;
       lastX = downX = e.clientX;
       lastY = downY = e.clientY;
       pendingUnitUid = null;
@@ -2554,16 +2672,48 @@
       }
 
       if (state.sandboxMode && state.sandboxTool === "move") {
-        const hit = hitTest(mx, my);
+        const hit = hitTest(mx, my, slop);
         if (hit && hit.kind === "unit") {
           pendingUnitUid = hit.uid;
           dragMode = "unit_drag";
           canvas.style.cursor = "grabbing";
+          if (isTouch && opts.onUnitContextMenu) {
+            const targetUid = hit.uid;
+            clearLongPress();
+            longPressTimer = setTimeout(() => {
+              longPressTimer = null;
+              if (!moved && dragMode === "unit_drag" && activePointers.size === 1) {
+                const u = UNIT_BY_UID.get(targetUid);
+                if (u) {
+                  longPressFired = true;
+                  dragMode = null;
+                  state.draggingUnit = null;
+                  pendingUnitUid = null;
+                  opts.onUnitContextMenu(u, mx, my);
+                }
+              }
+            }, 460);
+          }
           return;
         }
       }
 
       dragMode = "pan";
+      if (isTouch && state.sandboxMode && opts.onArrowContext) {
+        const arrIdx = hitTestCustomArrow(mx, my, W, H, state.scale, slop);
+        if (arrIdx >= 0) {
+          const arrId = state.customArrows[arrIdx].id;
+          clearLongPress();
+          longPressTimer = setTimeout(() => {
+            longPressTimer = null;
+            if (!moved && dragMode === "pan" && activePointers.size === 1) {
+              longPressFired = true;
+              dragMode = null;
+              opts.onArrowContext(arrId, mx, my);
+            }
+          }, 420);
+        }
+      }
     };
 
     const onMove = e => {
@@ -2571,6 +2721,63 @@
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
       const W = rect.width, H = rect.height;
+
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+      }
+
+      if (dragMode === "pinch_rotate" && activePointers.size >= 2) {
+        const m = getTwoPointerMetrics();
+        const dmx = m.midX - pinchPrevMidX;
+        const dmy = m.midY - pinchPrevMidY;
+        if (dmx !== 0 || dmy !== 0) {
+          const cosY = Math.cos(state.yaw);
+          const sinY = Math.sin(state.yaw);
+          const du = -dmx / state.scale;
+          const dv = dmy / (state.scale * COS_P);
+          state.cx += du * cosY + dv * sinY;
+          state.cy += -du * sinY + dv * cosY;
+        }
+
+        const nextDist = Math.max(12, m.dist);
+        const ratio = pinchPrevDist > 0 ? (nextDist / pinchPrevDist) : 1;
+        let dAng = m.angle - pinchPrevAngle;
+        if (dAng > Math.PI) dAng -= Math.PI * 2;
+        if (dAng < -Math.PI) dAng += Math.PI * 2;
+
+        pinchPrevDist = nextDist;
+        pinchPrevAngle = m.angle;
+        pinchPrevMidX = m.midX;
+        pinchPrevMidY = m.midY;
+
+        if (!pinchRotUnlocked) {
+          pinchRotAccum += dAng;
+          if (Math.abs(pinchRotAccum) > 0.11) {
+            pinchRotUnlocked = true;
+          }
+        } else if (Math.abs(dAng) > 0.001) {
+          state.yaw += dAng;
+          notifyYaw();
+        }
+
+        if (Math.abs(ratio - 1) > 0.002) {
+          const pmx = m.midX - rect.left;
+          const pmy = m.midY - rect.top;
+          const [wx, wy] = screenToWorldAtZ(pmx, pmy, 0, W, H, state.scale);
+          state.scale *= ratio;
+          clampCamera(W, H);
+          const cosY = Math.cos(state.yaw);
+          const sinY = Math.sin(state.yaw);
+          const u1 = (pmx - W * 0.5) / state.scale;
+          const v1 = (H * 0.5 - pmy) / (state.scale * COS_P);
+          state.cx = wx - (u1 * cosY + v1 * sinY);
+          state.cy = wy - (-u1 * sinY + v1 * cosY);
+        } else {
+          clampCamera(W, H);
+        }
+        render();
+        return;
+      }
 
       if (dragMode === "rotate") {
         const dsx = e.clientX - lastX;
@@ -2597,7 +2804,10 @@
       }
 
       if (dragMode === "unit_drag" && pendingUnitUid) {
-        if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) moved = true;
+        if (Math.hypot(e.clientX - downX, e.clientY - downY) > (e.pointerType === "touch" ? 8 : 5)) {
+          moved = true;
+          clearLongPress();
+        }
         if (!moved) return;
         const u = UNIT_BY_UID.get(pendingUnitUid);
         if (!u) return;
@@ -2621,7 +2831,10 @@
       if (dragMode === "pan") {
         const dsx = e.clientX - lastX;
         const dsy = e.clientY - lastY;
-        if (Math.hypot(e.clientX - downX, e.clientY - downY) > 3) moved = true;
+        if (Math.hypot(e.clientX - downX, e.clientY - downY) > (e.pointerType === "touch" ? 7 : 3)) {
+          moved = true;
+          clearLongPress();
+        }
         lastX = e.clientX; lastY = e.clientY;
         const cosY = Math.cos(state.yaw);
         const sinY = Math.sin(state.yaw);
@@ -2633,7 +2846,9 @@
         return;
       }
 
-      const hit = hitTest(mx, my);
+      if (e.pointerType === "touch") return;
+
+      const hit = hitTest(mx, my, 0);
       let needRender = false;
       const nextUid = (hit && (hit.kind === "unit" || hit.kind === "hidden_unit")) ? hit.uid : null;
 
@@ -2658,6 +2873,34 @@
     };
 
     const onUp = e => {
+      clearLongPress();
+      const isTouch = e && e.pointerType === "touch";
+      const slop = isTouch ? 10 : 0;
+      if (e && activePointers.has(e.pointerId)) {
+        activePointers.delete(e.pointerId);
+      }
+
+      // 双指松开剩一根手指时平滑退回单指平移，避免跳动
+      if (dragMode === "pinch_rotate" && activePointers.size === 1) {
+        const rem = activePointers.values().next().value;
+        dragMode = "pan";
+        moved = true;
+        lastX = downX = rem.x;
+        lastY = downY = rem.y;
+        return;
+      }
+
+      if (activePointers.size === 0) {
+        isInteracting = false;
+        scheduleCrispRedraw();
+      }
+
+      if (longPressFired) {
+        longPressFired = false;
+        dragMode = null;
+        return;
+      }
+
       if (!dragMode) return;
       const mode = dragMode;
       dragMode = null;
@@ -2665,6 +2908,12 @@
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
       const W = rect.width, H = rect.height;
+
+      if (mode === "pinch_rotate") {
+        canvas.style.cursor = "grab";
+        render();
+        return;
+      }
 
       if (mode === "arrow_draw") {
         const dr = state.drawingArrow;
@@ -2678,7 +2927,14 @@
             const arrow = { id: nextArrowId++, faction: dr.faction, pts: dr.pts };
             state.customArrows.push(arrow);
             pushUndo({ type: "add_arrow", arrow });
+          } else if (isTouch && !moved && opts.onArrowContext) {
+            // 触屏点按已画好的箭头可呼出快捷删除气泡
+            const arrIdx = hitTestCustomArrow(mx, my, W, H, state.scale, slop);
+            if (arrIdx >= 0) opts.onArrowContext(state.customArrows[arrIdx].id, mx, my);
           }
+        } else if (isTouch && !moved && opts.onArrowContext) {
+          const arrIdx = hitTestCustomArrow(mx, my, W, H, state.scale, slop);
+          if (arrIdx >= 0) opts.onArrowContext(state.customArrows[arrIdx].id, mx, my);
         }
         canvas.style.cursor = "crosshair";
         render();
@@ -2712,7 +2968,7 @@
           render();
           return;
         }
-        // 未移动则视作普通左键点击：选中查看单位详情与指挥链
+        // 未移动则视作普通点击：选中查看单位详情、指挥链与简化推演操作按钮
         if (pUid) {
           state.selectedUid = (state.selectedUid === pUid) ? null : pUid;
           if (opts.onUnitFocus) opts.onUnitFocus(state.selectedUid ? UNIT_BY_UID.get(state.selectedUid) : null);
@@ -2725,13 +2981,13 @@
         canvas.style.cursor = "grab";
         // 推演模式下短按右键（未拖动旋转）可呼出单算子菜单（标灰/隐藏/还原）或删除所指进攻箭头！
         if (!moved && state.sandboxMode) {
-          const hit = hitTest(mx, my);
+          const hit = hitTest(mx, my, 0);
           if (hit && (hit.kind === "unit" || hit.kind === "hidden_unit")) {
             const u = UNIT_BY_UID.get(hit.uid);
             if (u && opts.onUnitContextMenu) opts.onUnitContextMenu(u, mx, my);
             return;
           }
-          const arrIdx = hitTestCustomArrow(mx, my, W, H, state.scale);
+          const arrIdx = hitTestCustomArrow(mx, my, W, H, state.scale, 0);
           if (arrIdx >= 0) {
             const removed = state.customArrows.splice(arrIdx, 1)[0];
             pushUndo({ type: "del_arrow", arrow: removed, index: arrIdx });
@@ -2744,21 +3000,57 @@
 
       canvas.style.cursor = "grab";
       if (mode === "pan" && !moved) {
-        const hit = hitTest(mx, my);
+        const hit = hitTest(mx, my, slop);
         if (hit && hit.kind === "unit") {
+          lastTapTs = 0;
           state.selectedUid = (state.selectedUid === hit.uid) ? null : hit.uid;
           if (opts.onUnitFocus) opts.onUnitFocus(state.selectedUid ? UNIT_BY_UID.get(state.selectedUid) : null);
           render();
         } else if (hit && hit.kind === "hidden_unit" && state.sandboxMode) {
+          lastTapTs = 0;
           const u = UNIT_BY_UID.get(hit.uid);
           if (u && opts.onUnitContextMenu) opts.onUnitContextMenu(u, mx, my);
         } else {
+          if (isTouch && state.sandboxMode && opts.onArrowContext) {
+            const arrIdx = hitTestCustomArrow(mx, my, W, H, state.scale, slop);
+            if (arrIdx >= 0) {
+              lastTapTs = 0;
+              opts.onArrowContext(state.customArrows[arrIdx].id, mx, my);
+              return;
+            }
+          }
           if (state.selectedUid !== null) {
             state.selectedUid = null;
             if (opts.onUnitFocus) opts.onUnitFocus(null);
           }
+          if (isTouch) {
+            const now = Date.now();
+            if (now - lastTapTs < 300 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 36) {
+              const factor = state.scale >= getMaxScale(W) * 0.85 ? 0.62 : 1.52;
+              zoomAtScreenPoint(factor, mx, my);
+              lastTapTs = 0;
+              return;
+            }
+            lastTapTs = now;
+            lastTapX = e.clientX;
+            lastTapY = e.clientY;
+          }
           render();
         }
+      }
+    };
+
+    const onCancel = e => {
+      clearLongPress();
+      if (e && activePointers.has(e.pointerId)) activePointers.delete(e.pointerId);
+      if (activePointers.size === 0) {
+        dragMode = null;
+        state.draggingUnit = null;
+        state.drawingArrow = null;
+        pendingUnitUid = null;
+        isInteracting = false;
+        scheduleCrispRedraw();
+        render();
       }
     };
 
@@ -2767,18 +3059,7 @@
       if (flyRaf) { cancelAnimationFrame(flyRaf); flyRaf = null; }
       if (opts.onDismissMenus) opts.onDismissMenus();
       const rect = canvas.getBoundingClientRect();
-      const W = rect.width, H = rect.height;
-      const mx = e.clientX - rect.left, my = e.clientY - rect.top;
-      const [wx, wy] = screenToWorldAtZ(mx, my, 0, W, H, state.scale);
-      state.scale *= e.deltaY > 0 ? 0.88 : 1.14;
-      clampCamera(W, H);
-      const cosY = Math.cos(state.yaw);
-      const sinY = Math.sin(state.yaw);
-      const u1 = (mx - W * 0.5) / state.scale;
-      const v1 = (H * 0.5 - my) / (state.scale * COS_P);
-      state.cx = wx - (u1 * cosY + v1 * sinY);
-      state.cy = wy - (-u1 * sinY + v1 * cosY);
-      render();
+      zoomAtScreenPoint(e.deltaY > 0 ? 0.88 : 1.14, e.clientX - rect.left, e.clientY - rect.top);
     };
 
     const heldMoveKeys = new Set();
@@ -2881,28 +3162,36 @@
     const onVisChange = () => { if (document.hidden) stopWasdPan(); };
 
     const onResize = () => render();
-    canvas.addEventListener("contextmenu", onContextMenu);
-    canvas.addEventListener("pointerdown", onDown);
-    canvas.addEventListener("pointermove", onMove);
-    canvas.addEventListener("pointerup", onUp);
-    canvas.addEventListener("pointerleave", () => {
+    const onOrient = () => setTimeout(() => { if (!destroyed) render(); }, 120);
+    const onLeave = e => {
+      if (e && e.pointerType === "touch") return;
+      if (activePointers.size > 0) return;
       dragMode = null;
       state.draggingUnit = null;
       state.drawingArrow = null;
       state.hoveredCell = null;
       state.hoveredUid = null;
       render();
-    });
+    };
+    canvas.addEventListener("contextmenu", onContextMenu);
+    canvas.addEventListener("pointerdown", onDown);
+    canvas.addEventListener("pointermove", onMove);
+    canvas.addEventListener("pointerup", onUp);
+    canvas.addEventListener("pointercancel", onCancel);
+    canvas.addEventListener("lostpointercapture", onCancel);
+    canvas.addEventListener("pointerleave", onLeave);
     canvas.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", stopWasdPan);
     document.addEventListener("visibilitychange", onVisChange);
     window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onOrient);
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", onResize);
 
     const initW = canvas.clientWidth || window.innerWidth || 1280;
     const initH = canvas.clientHeight || window.innerHeight || 720;
-    state.scale = getMinScale(initW, initH) * 2.55;
+    state.scale = getMinScale(initW, initH) * (initW <= 560 ? 1.85 : 2.55);
     notifyYaw();
     notifySandbox();
     render();
@@ -3046,6 +3335,21 @@
         notifySandbox();
         render();
       },
+      deleteArrowById(arrowId) {
+        const idx = state.customArrows.findIndex(a => a.id === arrowId);
+        if (idx < 0) return false;
+        const removed = state.customArrows.splice(idx, 1)[0];
+        pushUndo({ type: "del_arrow", arrow: removed, index: idx });
+        render();
+        return true;
+      },
+      zoomBy(factor) {
+        const W = canvas.clientWidth || 1280;
+        const H = canvas.clientHeight || 720;
+        zoomAtScreenPoint(factor, W * 0.5, H * 0.5);
+      },
+      isSandboxMode() { return !!state.sandboxMode; },
+      getSelectedUnit() { return state.selectedUid ? UNIT_BY_UID.get(state.selectedUid) : null; },
       hasSandboxEdits,
       getDateIso() { return opts.unitsData.date || opts.zonesData.date || "2026-12-26"; },
       getDateEn() { return DATE_EN; },
@@ -3072,18 +3376,25 @@
       resize() { render(); },
       destroy() {
         destroyed = true;
+        clearLongPress();
+        if (crispTimer) { clearTimeout(crispTimer); crispTimer = null; }
         stopWasdPan();
         if (flyRaf) { cancelAnimationFrame(flyRaf); flyRaf = null; }
         canvas.removeEventListener("contextmenu", onContextMenu);
         canvas.removeEventListener("pointerdown", onDown);
         canvas.removeEventListener("pointermove", onMove);
         canvas.removeEventListener("pointerup", onUp);
+        canvas.removeEventListener("pointercancel", onCancel);
+        canvas.removeEventListener("lostpointercapture", onCancel);
+        canvas.removeEventListener("pointerleave", onLeave);
         canvas.removeEventListener("wheel", onWheel);
         window.removeEventListener("keydown", onKeyDown);
         window.removeEventListener("keyup", onKeyUp);
         window.removeEventListener("blur", stopWasdPan);
         document.removeEventListener("visibilitychange", onVisChange);
         window.removeEventListener("resize", onResize);
+        window.removeEventListener("orientationchange", onOrient);
+        if (window.visualViewport) window.visualViewport.removeEventListener("resize", onResize);
         canvas.width = 0; canvas.height = 0;
         shadowCanvas.width = 0; shadowCanvas.height = 0;
       }
@@ -3135,11 +3446,14 @@
             </div>
             <input type="text" class="f25-search-input" id="f25SearchInput" placeholder="搜乌军番号" autocomplete="off" aria-label="搜索部队番号" />
             <button type="button" class="f25-search-clear hidden" id="f25SearchClear" aria-label="清空搜索">×</button>
+            <button type="button" class="f25-search-close" id="f25SearchClose" aria-label="收起搜索">收起</button>
             <div class="f25-search-drop hidden" id="f25SearchDrop" role="listbox"></div>
           </div>
+
+          <button type="button" class="f25-mob-search-btn" id="f25MobSearchBtn" aria-label="展开番号搜索" aria-expanded="false">🔍 搜番号</button>
         </div>
 
-        <!-- 部队情报浮卡 -->
+        <!-- 部队情报浮卡（推演模式下底部自动附加标灰/隐藏/还原触控按钮） -->
         <div class="f25-unit-card hidden" id="f25UnitCard">
           <div class="f25-uc-top">
             <div class="f25-uc-name" id="f25UcName"></div>
@@ -3147,6 +3461,11 @@
           </div>
           <div class="f25-uc-badges" id="f25UcBadges"></div>
           <div class="f25-uc-grid" id="f25UcGrid"></div>
+          <div class="f25-uc-sb-actions hidden" id="f25UcSbActions">
+            <button type="button" class="f25-uc-sb-btn" id="f25UcDimBtn">标灰</button>
+            <button type="button" class="f25-uc-sb-btn" id="f25UcHideBtn">隐藏</button>
+            <button type="button" class="f25-uc-sb-btn" id="f25UcResetBtn">还原</button>
+          </div>
         </div>
 
         <!-- 右上角：8 个具体战线快速聚焦切换条 -->
@@ -3155,8 +3474,12 @@
           <div class="f25-sector-list">${sectorButtons}</div>
         </div>
 
-        <!-- 左下角：上=「图例」（占领区与阵营），下=「兵牌」（北约现代彩色兵牌） -->
-        <div class="f25-bottom-left">
+        <!-- 左下角：上=「图例」（占领区与阵营），下=「兵牌」（北约现代彩色兵牌；移动端可由底部按钮抽屉展开） -->
+        <div class="f25-bottom-left" id="f25LegendDrawer">
+          <div class="f25-sheet-head">
+            <span class="f25-sheet-title">图例与兵牌说明</span>
+            <button type="button" class="f25-sheet-close" id="f25LegendCloseBtn" aria-label="关闭图例">×</button>
+          </div>
           <div class="f25-legend-card">
             <div class="f25-legend-head">
               <span class="f25-legend-accent" aria-hidden="true"></span>
@@ -3194,26 +3517,34 @@
           <span class="f25-accent" aria-hidden="true"></span>
           <div class="f25-sb-inner">
             <span class="f25-sb-badge" id="f25SbBadge">推演模式</span>
-            <button type="button" class="f25-sb-tool is-on" data-sb-tool="move">移动算子</button>
-            <button type="button" class="f25-sb-tool" data-sb-tool="arrow_ru">红箭标绘</button>
-            <button type="button" class="f25-sb-tool" data-sb-tool="arrow_ua">蓝箭标绘</button>
+            <button type="button" class="f25-sb-tool is-on" data-sb-tool="move"><span class="f25-lbl-full">移动算子</span><span class="f25-lbl-short">移动</span></button>
+            <button type="button" class="f25-sb-tool" data-sb-tool="arrow_ru"><span class="f25-lbl-full">红箭标绘</span><span class="f25-lbl-short">红箭</span></button>
+            <button type="button" class="f25-sb-tool" data-sb-tool="arrow_ua"><span class="f25-lbl-full">蓝箭标绘</span><span class="f25-lbl-short">蓝箭</span></button>
             <span class="f25-layer-sep" aria-hidden="true"></span>
             <button type="button" class="f25-sb-btn is-on" id="f25SbTrailsBtn" aria-pressed="true"><span class="f25-layer-dot"></span>轨迹</button>
             <button type="button" class="f25-sb-btn" id="f25SbUndoBtn" title="撤销上一步 (Ctrl+Z)" disabled>撤销</button>
             <button type="button" class="f25-sb-btn" id="f25SbResetBtn" title="还原所有算子与标绘" disabled>还原</button>
             <span class="f25-layer-sep" aria-hidden="true"></span>
             <button type="button" class="f25-sb-btn is-accent" id="f25SbShotBtn">截图</button>
-            <button type="button" class="f25-sb-btn is-exit" id="f25SbExitBtn">退出并还原</button>
+            <button type="button" class="f25-sb-btn is-exit" id="f25SbExitBtn"><span class="f25-lbl-full">退出并还原</span><span class="f25-lbl-short">退出</span></button>
           </div>
-          <div class="f25-sb-hint" id="f25SbHint">左键拖动算子跨格移动/互换（零堆叠） · 单击右键可标灰/隐藏/还原单位或删箭头 · Ctrl+Z 撤销</div>
+          <div class="f25-sb-hint" id="f25SbHint">
+            <span class="f25-hint-desktop">左键拖动算子跨格移动/互换（零堆叠） · 单击右键可标灰/隐藏/还原单位或删箭头 · Ctrl+Z 撤销</span>
+            <span class="f25-hint-mobile">单指拖动移兵/画箭 · 点选单位可标灰/隐藏 · 点箭头可删 · 双指缩放旋转</span>
+          </div>
         </div>
 
-        <!-- 推演模式单算子右键菜单 -->
+        <!-- 推演模式单算子右键/长按菜单 -->
         <div class="f25-ctx-menu hidden" id="f25CtxMenu" role="menu">
           <div class="f25-ctx-title" id="f25CtxTitle">单位</div>
           <button type="button" class="f25-ctx-item" id="f25CtxDimBtn">标灰（撤防 / 损毁）</button>
           <button type="button" class="f25-ctx-item" id="f25CtxHideBtn">临时隐藏</button>
           <button type="button" class="f25-ctx-item" id="f25CtxResetBtn">还原此单位</button>
+        </div>
+
+        <!-- 推演模式触控箭头快捷删除气泡 -->
+        <div class="f25-arrow-pop hidden" id="f25ArrowPop" role="menu">
+          <button type="button" class="f25-arrow-del-btn" id="f25ArrowDelBtn">✕ 删除此进攻箭头</button>
         </div>
 
         <!-- 纯净地图截图导出确认弹窗 -->
@@ -3230,6 +3561,7 @@
 
             <div class="f25-shot-preview-wrap">
               <canvas class="f25-shot-preview-canvas" id="f25ShotPreviewCanvas"></canvas>
+              <img class="f25-shot-preview-img hidden" id="f25ShotPreviewImg" alt="地图截图预览（手机端可长按保存）" />
             </div>
 
             <div class="f25-shot-controls">
@@ -3246,6 +3578,7 @@
                 <label class="f25-shot-chk"><input type="checkbox" id="f25ShotIncCmd" checked /> 包含选中指挥链</label>
                 <label class="f25-shot-chk" id="f25ShotIncTrailsWrap"><input type="checkbox" id="f25ShotIncTrails" checked /> 包含推演轨迹与标绘箭头</label>
               </div>
+              <div class="f25-shot-note f25-shot-mobile-tip">手机端（微信 / iOS Safari）若点击保存无响应，可直接长按上方预览图保存到相册。</div>
             </div>
 
             <div class="f25-shot-actions">
@@ -3255,8 +3588,12 @@
           </div>
         </div>
 
-        <!-- 右下角：上=单底图选择按钮+推演+截图；中=俄军(上)/乌军(下)对齐两排；下=格网/占领区/全屏 -->
-        <div class="f25-bottom-right">
+        <!-- 右下角：上=单底图选择按钮+推演+截图；中=俄军(上)/乌军(下)对齐两排；下=格网/占领区/全屏（移动端化为底部图层抽屉） -->
+        <div class="f25-bottom-right" id="f25LayerDrawer">
+          <div class="f25-sheet-head">
+            <span class="f25-sheet-title">图层与底图设置</span>
+            <button type="button" class="f25-sheet-close" id="f25LayerCloseBtn" aria-label="关闭图层面板">×</button>
+          </div>
           <div class="f25-layer-dock f25-tools-dock" id="f25ToolsDock">
             <span class="f25-accent" aria-hidden="true"></span>
             <div class="f25-dock-inner">
@@ -3310,15 +3647,30 @@
             </div>
           </div>
         </div>
+
+        <!-- 移动端专属：右侧缩放按钮 + 底部精简工具栏 -->
+        <div class="f25-zoom-dock" aria-label="地图缩放控制">
+          <button type="button" class="f25-zoom-btn" id="f25ZoomInBtn" aria-label="放大地图">+</button>
+          <button type="button" class="f25-zoom-btn" id="f25ZoomOutBtn" aria-label="缩小地图">−</button>
+        </div>
+
+        <div class="f25-mobile-bar" id="f25MobileBar" role="toolbar" aria-label="移动端快捷工具栏">
+          <button type="button" class="f25-mb-btn" id="f25MobLayerBtn" aria-expanded="false">图层</button>
+          <button type="button" class="f25-mb-btn" id="f25MobLegendBtn" aria-expanded="false">图例</button>
+          <button type="button" class="f25-mb-btn" id="f25MobSandboxBtn" aria-pressed="false">推演</button>
+          <button type="button" class="f25-mb-btn" id="f25MobShotBtn">截图</button>
+          <button type="button" class="f25-mb-btn f25-mb-fs" id="f25MobFsBtn" aria-pressed="false">
+            <svg class="f25-fs-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></svg>
+            <span class="f25-fs-txt">全屏</span>
+          </button>
+        </div>
       </div>
     `;
   }
 
   function setupFullscreen(mountEl, getEngine) {
-    const fsBtn = mountEl.querySelector("#f25FsBtn");
-    if (!fsBtn) return null;
-    const fsTxt = fsBtn.querySelector(".f25-fs-txt");
-    const fsIco = fsBtn.querySelector(".f25-fs-ico");
+    const fsBtns = Array.from(mountEl.querySelectorAll("#f25FsBtn, #f25MobFsBtn"));
+    if (!fsBtns.length) return null;
     const EXPAND_PATH = '<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/>';
     const SHRINK_PATH = '<path d="M6 2v4H2M10 6V2h4M10 14v-4h4M6 10v4H2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/>';
     let isFs = false;
@@ -3326,11 +3678,16 @@
     function applyFs(next) {
       isFs = !!next;
       mountEl.classList.toggle("is-fullscreen", isFs);
+      document.documentElement.classList.toggle("f25-fs-lock", isFs);
       document.body.classList.toggle("f25-fs-lock", isFs);
-      fsBtn.classList.toggle("is-on", isFs);
-      fsBtn.setAttribute("aria-pressed", String(isFs));
-      if (fsTxt) fsTxt.textContent = isFs ? "小屏" : "全屏";
-      if (fsIco) fsIco.innerHTML = isFs ? SHRINK_PATH : EXPAND_PATH;
+      fsBtns.forEach(btn => {
+        btn.classList.toggle("is-on", isFs);
+        btn.setAttribute("aria-pressed", String(isFs));
+        const fsTxt = btn.querySelector(".f25-fs-txt");
+        const fsIco = btn.querySelector(".f25-fs-ico");
+        if (fsTxt) fsTxt.textContent = isFs ? "退出" : "全屏";
+        if (fsIco) fsIco.innerHTML = isFs ? SHRINK_PATH : EXPAND_PATH;
+      });
       const eng = getEngine();
       if (eng) requestAnimationFrame(() => eng.resize());
     }
@@ -3344,11 +3701,11 @@
       }
       if (isFs) applyFs(false);
     };
-    fsBtn.addEventListener("click", onClick);
+    fsBtns.forEach(btn => btn.addEventListener("click", onClick));
     window.addEventListener("keydown", onKey);
     return () => {
       if (isFs) applyFs(false);
-      fsBtn.removeEventListener("click", onClick);
+      fsBtns.forEach(btn => btn.removeEventListener("click", onClick));
       window.removeEventListener("keydown", onKey);
     };
   }
@@ -3484,6 +3841,10 @@
       const ucBadges = mountEl.querySelector("#f25UcBadges");
       const ucGrid = mountEl.querySelector("#f25UcGrid");
       const ucClose = mountEl.querySelector("#f25UcClose");
+      const ucSbActions = mountEl.querySelector("#f25UcSbActions");
+      const ucDimBtn = mountEl.querySelector("#f25UcDimBtn");
+      const ucHideBtn = mountEl.querySelector("#f25UcHideBtn");
+      const ucResetBtn = mountEl.querySelector("#f25UcResetBtn");
 
       const compassSvg = mountEl.querySelector("#f25CompassSvg");
       const yawDegEl = mountEl.querySelector("#f25YawDeg");
@@ -3494,8 +3855,21 @@
       const searchDock = mountEl.querySelector("#f25SearchDock");
       const searchInput = mountEl.querySelector("#f25SearchInput");
       const searchClear = mountEl.querySelector("#f25SearchClear");
+      const searchClose = mountEl.querySelector("#f25SearchClose");
       const searchDrop = mountEl.querySelector("#f25SearchDrop");
+      const mobSearchBtn = mountEl.querySelector("#f25MobSearchBtn");
       let searchFaction = "ua";
+
+      const legendDrawer = mountEl.querySelector("#f25LegendDrawer");
+      const layerDrawer = mountEl.querySelector("#f25LayerDrawer");
+      const legendCloseBtn = mountEl.querySelector("#f25LegendCloseBtn");
+      const layerCloseBtn = mountEl.querySelector("#f25LayerCloseBtn");
+      const mobLayerBtn = mountEl.querySelector("#f25MobLayerBtn");
+      const mobLegendBtn = mountEl.querySelector("#f25MobLegendBtn");
+      const mobSandboxBtn = mountEl.querySelector("#f25MobSandboxBtn");
+      const mobShotBtn = mountEl.querySelector("#f25MobShotBtn");
+      const zoomInBtn = mountEl.querySelector("#f25ZoomInBtn");
+      const zoomOutBtn = mountEl.querySelector("#f25ZoomOutBtn");
 
       const bmPicker = mountEl.querySelector("#f25BmPicker");
       const bmTrigger = mountEl.querySelector("#f25BmTrigger");
@@ -3520,8 +3894,13 @@
       const ctxResetBtn = mountEl.querySelector("#f25CtxResetBtn");
       let ctxTargetUid = null;
 
+      const arrowPop = mountEl.querySelector("#f25ArrowPop");
+      const arrowDelBtn = mountEl.querySelector("#f25ArrowDelBtn");
+      let arrowTargetId = null;
+
       const shotModal = mountEl.querySelector("#f25ShotModal");
       const shotPreviewCanvas = mountEl.querySelector("#f25ShotPreviewCanvas");
+      const shotPreviewImg = mountEl.querySelector("#f25ShotPreviewImg");
       const shotSandboxPill = mountEl.querySelector("#f25ShotSandboxPill");
       const shotIncLegend = mountEl.querySelector("#f25ShotIncLegend");
       const shotIncCmd = mountEl.querySelector("#f25ShotIncCmd");
@@ -3531,6 +3910,7 @@
       const shotCancelBtn = mountEl.querySelector("#f25ShotCancelBtn");
       const shotConfirmBtn = mountEl.querySelector("#f25ShotConfirmBtn");
       let shotAspect = "viewport";
+      let focusedUnitUid = null;
 
       const BM_LABELS = {
         lulc: "底图 · LULC+DEM",
@@ -3538,14 +3918,36 @@
         esri: "底图 · ESRI Standard"
       };
 
+      function closeMobileDrawers() {
+        if (legendDrawer) legendDrawer.classList.remove("is-mobile-open");
+        if (layerDrawer) layerDrawer.classList.remove("is-mobile-open");
+        if (mobLegendBtn) {
+          mobLegendBtn.classList.remove("is-on");
+          mobLegendBtn.setAttribute("aria-expanded", "false");
+        }
+        if (mobLayerBtn) {
+          mobLayerBtn.classList.remove("is-on");
+          mobLayerBtn.setAttribute("aria-expanded", "false");
+        }
+      }
+
+      function closeMobileSearch() {
+        if (stageEl) stageEl.classList.remove("is-search-open");
+        if (mobSearchBtn) mobSearchBtn.setAttribute("aria-expanded", "false");
+        if (searchDrop) searchDrop.classList.add("hidden");
+      }
+
       function closeTransientMenus() {
         if (bmMenu) {
           bmMenu.classList.add("hidden");
           if (bmTrigger) bmTrigger.setAttribute("aria-expanded", "false");
         }
         if (ctxMenu) ctxMenu.classList.add("hidden");
+        if (arrowPop) arrowPop.classList.add("hidden");
         if (searchDrop) searchDrop.classList.add("hidden");
+        closeMobileDrawers();
         ctxTargetUid = null;
+        arrowTargetId = null;
       }
 
       try {
@@ -3559,11 +3961,29 @@
 
         const canvas = mountEl.querySelector("#f25Canvas");
 
+        function syncUnitCardSandboxBar(u) {
+          if (!ucSbActions) return;
+          const inSb = !!(activeEngine && activeEngine.isSandboxMode() && u);
+          ucSbActions.classList.toggle("hidden", !inSb);
+          if (!inSb) return;
+          if (ucDimBtn) {
+            ucDimBtn.textContent = u.dimmedStatus ? "取消标灰" : "标灰";
+            ucDimBtn.classList.toggle("is-on", !!u.dimmedStatus);
+          }
+          if (ucHideBtn) {
+            ucHideBtn.textContent = u.hiddenStatus ? "恢复显示" : "隐藏";
+            ucHideBtn.classList.toggle("is-on", !!u.hiddenStatus);
+          }
+        }
+
         function renderUnitCard(u) {
+          focusedUnitUid = u ? u.uid : null;
           if (!u) {
             unitCard.classList.add("hidden");
+            if (ucSbActions) ucSbActions.classList.add("hidden");
             return;
           }
+          closeMobileDrawers();
           const isRu = u.faction === "ru";
           unitCard.classList.toggle("is-ru", isRu);
           unitCard.classList.toggle("is-ua", !isRu);
@@ -3586,6 +4006,7 @@
             rows.push(["下辖单位", kidNames]);
           }
           ucGrid.innerHTML = rows.map(([k, v]) => `<div class="f25-uc-k">${k}</div><div class="f25-uc-v">${v}</div>`).join("");
+          syncUnitCardSandboxBar(u);
           unitCard.classList.remove("hidden");
         }
 
@@ -3608,6 +4029,11 @@
             sandboxBtn.setAttribute("aria-pressed", String(on));
             sandboxBtn.textContent = on ? "推演中" : "推演";
           }
+          if (mobSandboxBtn) {
+            mobSandboxBtn.classList.toggle("is-on", on);
+            mobSandboxBtn.setAttribute("aria-pressed", String(on));
+            mobSandboxBtn.textContent = on ? "推演中" : "推演";
+          }
           if (sbBar) sbBar.classList.toggle("hidden", !on);
           if (stageEl) stageEl.classList.toggle("is-sandbox", on);
           mountEl.querySelectorAll(".f25-sb-tool").forEach(b => {
@@ -3624,6 +4050,20 @@
             const cnt = st.moved + st.styled + st.arrows;
             sbBadge.textContent = cnt > 0 ? `推演模式 · 已改动 ${cnt}` : "推演模式";
           }
+          if (activeEngine) {
+            syncUnitCardSandboxBar(activeEngine.getSelectedUnit());
+          }
+        }
+
+        function openArrowContext(arrowId, mx, my) {
+          closeTransientMenus();
+          if (!arrowPop) return;
+          arrowTargetId = arrowId;
+          const stW = mountEl.clientWidth || 1200;
+          const stH = mountEl.clientHeight || 700;
+          arrowPop.style.left = `${Math.max(10, Math.min(stW - 160, mx - 60))}px`;
+          arrowPop.style.top = `${Math.max(54, Math.min(stH - 90, my - 42))}px`;
+          arrowPop.classList.remove("hidden");
         }
 
         function openUnitContextMenu(u, mx, my) {
@@ -3654,12 +4094,32 @@
           const isEdited = activeEngine.hasSandboxEdits();
           if (shotSandboxPill) shotSandboxPill.classList.toggle("hidden", !isEdited);
           if (shotIncTrailsWrap) shotIncTrailsWrap.classList.toggle("hidden", !isEdited);
-          const optsNow = Object.assign(getShotOptions(false), { dpr: 1.0 });
+          const isMob = (window.innerWidth <= 860);
+          const optsNow = Object.assign(getShotOptions(false), { dpr: isMob ? 1.5 : 1.0 });
           activeEngine.renderExportToCanvas(shotPreviewCanvas, optsNow);
+          if (shotPreviewImg) {
+            try {
+              const dataUrl = shotPreviewCanvas.toDataURL("image/png");
+              shotPreviewImg.src = dataUrl;
+              shotPreviewImg.classList.remove("hidden");
+              shotPreviewCanvas.classList.add("hidden");
+            } catch (_) {
+              try {
+                activeEngine.renderExportToCanvas(shotPreviewCanvas, Object.assign(getShotOptions(true), { dpr: isMob ? 1.5 : 1.0 }));
+                shotPreviewImg.src = shotPreviewCanvas.toDataURL("image/png");
+                shotPreviewImg.classList.remove("hidden");
+                shotPreviewCanvas.classList.add("hidden");
+              } catch (_e2) {
+                shotPreviewImg.classList.add("hidden");
+                shotPreviewCanvas.classList.remove("hidden");
+              }
+            }
+          }
         }
 
         function openShotModal() {
           closeTransientMenus();
+          closeMobileSearch();
           if (!activeEngine) return;
           if (shotIncCmd) shotIncCmd.checked = activeEngine.hasSelectedUnit();
           if (shotIncTrails) shotIncTrails.checked = activeEngine.hasSandboxEdits();
@@ -3673,9 +4133,10 @@
           const isEdited = activeEngine.hasSandboxEdits();
           const dateStr = activeEngine.getDateIso();
           const filename = isEdited ? `frontline-25d-sandbox-${dateStr}.png` : `frontline-25d-${dateStr}.png`;
+          const exportDpr = (window.innerWidth <= 860) ? 1.5 : 2.0;
 
           const trySave = (forceLocal) => {
-            activeEngine.renderExportToCanvas(outCanvas, Object.assign(getShotOptions(forceLocal), { dpr: 2.0 }));
+            activeEngine.renderExportToCanvas(outCanvas, Object.assign(getShotOptions(forceLocal), { dpr: exportDpr }));
             return new Promise((resolve, reject) => {
               try {
                 outCanvas.toBlob(blob => {
@@ -3718,6 +4179,7 @@
             }
           }
           if (searchDrop) searchDrop.classList.add("hidden");
+          closeMobileSearch();
         }
 
         function renderSearchDropdown() {
@@ -3761,9 +4223,95 @@
           onYawChange,
           onSandboxChange,
           onUnitContextMenu: openUnitContextMenu,
+          onArrowContext: openArrowContext,
           onDismissMenus: closeTransientMenus,
           isModalOpen: () => !!(shotModal && !shotModal.classList.contains("hidden"))
         });
+
+        // 移动端搜索展开/收起
+        if (mobSearchBtn) {
+          mobSearchBtn.addEventListener("click", e => {
+            e.stopPropagation();
+            closeTransientMenus();
+            if (stageEl) {
+              const willOpen = !stageEl.classList.contains("is-search-open");
+              stageEl.classList.toggle("is-search-open", willOpen);
+              mobSearchBtn.setAttribute("aria-expanded", String(willOpen));
+              if (willOpen && searchInput) setTimeout(() => searchInput.focus(), 60);
+            }
+          });
+        }
+        if (searchClose) {
+          searchClose.addEventListener("click", e => {
+            e.stopPropagation();
+            closeMobileSearch();
+            if (searchInput) searchInput.blur();
+          });
+        }
+
+        // 移动端底部工具栏（图层抽屉 / 图例抽屉 / 简化推演 / 截图）与右侧缩放按钮
+        if (mobLayerBtn && layerDrawer) {
+          mobLayerBtn.addEventListener("click", e => {
+            e.stopPropagation();
+            const willOpen = !layerDrawer.classList.contains("is-mobile-open");
+            closeTransientMenus();
+            closeMobileSearch();
+            if (willOpen) {
+              layerDrawer.classList.add("is-mobile-open");
+              mobLayerBtn.classList.add("is-on");
+              mobLayerBtn.setAttribute("aria-expanded", "true");
+            }
+          });
+        }
+        if (mobLegendBtn && legendDrawer) {
+          mobLegendBtn.addEventListener("click", e => {
+            e.stopPropagation();
+            const willOpen = !legendDrawer.classList.contains("is-mobile-open");
+            closeTransientMenus();
+            closeMobileSearch();
+            if (willOpen) {
+              legendDrawer.classList.add("is-mobile-open");
+              mobLegendBtn.classList.add("is-on");
+              mobLegendBtn.setAttribute("aria-expanded", "true");
+            }
+          });
+        }
+        if (layerCloseBtn) layerCloseBtn.addEventListener("click", closeMobileDrawers);
+        if (legendCloseBtn) legendCloseBtn.addEventListener("click", closeMobileDrawers);
+        if (mobSandboxBtn) {
+          mobSandboxBtn.addEventListener("click", () => {
+            closeTransientMenus();
+            closeMobileSearch();
+            if (activeEngine) activeEngine.setSandboxMode(!mobSandboxBtn.classList.contains("is-on"));
+          });
+        }
+        if (mobShotBtn) mobShotBtn.addEventListener("click", openShotModal);
+        if (zoomInBtn) zoomInBtn.addEventListener("click", () => { if (activeEngine) activeEngine.zoomBy(1.26); });
+        if (zoomOutBtn) zoomOutBtn.addEventListener("click", () => { if (activeEngine) activeEngine.zoomBy(0.79); });
+
+        // 单位情报卡内嵌的推演快捷操作按钮（移动端免右键操作）
+        if (ucDimBtn) {
+          ucDimBtn.addEventListener("click", () => {
+            if (focusedUnitUid && activeEngine) activeEngine.toggleUnitDimmed(focusedUnitUid);
+          });
+        }
+        if (ucHideBtn) {
+          ucHideBtn.addEventListener("click", () => {
+            if (focusedUnitUid && activeEngine) activeEngine.toggleUnitHidden(focusedUnitUid);
+          });
+        }
+        if (ucResetBtn) {
+          ucResetBtn.addEventListener("click", () => {
+            if (focusedUnitUid && activeEngine) activeEngine.resetSingleUnit(focusedUnitUid);
+          });
+        }
+        if (arrowDelBtn) {
+          arrowDelBtn.addEventListener("click", () => {
+            const aid = arrowTargetId;
+            closeTransientMenus();
+            if (aid !== null && activeEngine) activeEngine.deleteArrowById(aid);
+          });
+        }
 
         // 部队番号搜索事件绑定（区分俄军/乌军）
         mountEl.querySelectorAll(".f25-sf-btn").forEach(btn => {
@@ -3891,7 +4439,15 @@
         });
 
         const onStageDocClick = e => {
-          if (bmPicker && !bmPicker.contains(e.target) && ctxMenu && !ctxMenu.contains(e.target) && searchDock && !searchDock.contains(e.target)) {
+          const inPicker = bmPicker && bmPicker.contains(e.target);
+          const inCtx = ctxMenu && ctxMenu.contains(e.target);
+          const inArrow = arrowPop && arrowPop.contains(e.target);
+          const inSearch = searchDock && searchDock.contains(e.target);
+          const inMobSearch = mobSearchBtn && mobSearchBtn.contains(e.target);
+          const inLayer = layerDrawer && layerDrawer.contains(e.target);
+          const inLegend = legendDrawer && legendDrawer.contains(e.target);
+          const inMobBar = mountEl.querySelector("#f25MobileBar") && mountEl.querySelector("#f25MobileBar").contains(e.target);
+          if (!inPicker && !inCtx && !inArrow && !inSearch && !inMobSearch && !inLayer && !inLegend && !inMobBar) {
             closeTransientMenus();
           }
         };
