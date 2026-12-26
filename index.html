@@ -5,6 +5,74 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>D.Kaufman的地图库</title>
     <link rel="stylesheet" href="style.css">
+    <!-- 51.LA V6 站点浏览统计（异步加载不阻塞页面；本地预览自动跳过；开启 Hash 路由与专题事件统计） -->
+    <script>
+        (function () {
+            var LA_ID = "3SG8pusceFVuJa3H";
+            var isProd = location.protocol.indexOf("http") === 0 &&
+                ["localhost", "127.0.0.1", "::1", "[::1]", ""].indexOf(location.hostname) === -1;
+            var sdkReady = false;
+            var appReady = false;
+            var initialized = false;
+            var pendingEvents = [];
+
+            function flushEvents() {
+                if (!initialized || !window.LA || typeof window.LA.track !== "function") return;
+                while (pendingEvents.length) {
+                    var item = pendingEvents.shift();
+                    try { window.LA.track(item.id, item.params); } catch (_) {}
+                }
+            }
+
+            function tryInit() {
+                if (initialized || !isProd || !sdkReady || !appReady) return;
+                if (!window.LA || typeof window.LA.init !== "function") return;
+                initialized = true;
+                try {
+                    window.LA.init({
+                        id: LA_ID,
+                        ck: LA_ID,
+                        autoTrack: true,
+                        hashMode: true
+                    });
+                } catch (_) {}
+                setTimeout(flushEvents, 0);
+            }
+
+            window.SiteAnalytics = {
+                onAppReady: function () {
+                    appReady = true;
+                    tryInit();
+                },
+                track: function (eventId, params) {
+                    if (!isProd || !eventId) return;
+                    if (initialized && window.LA && typeof window.LA.track === "function") {
+                        try { window.LA.track(eventId, params); } catch (_) {}
+                    } else if (pendingEvents.length < 30) {
+                        pendingEvents.push({ id: eventId, params: params });
+                    }
+                }
+            };
+
+            if (!isProd) return;
+            var s = document.createElement("script");
+            s.charset = "UTF-8";
+            s.id = "LA_COLLECT";
+            s.async = true;
+            s.src = "https://sdk.51.la/js-sdk-pro.min.js";
+            s.onload = function () {
+                sdkReady = true;
+                tryInit();
+            };
+            document.head.appendChild(s);
+            window.addEventListener("load", function () {
+                if (!appReady) {
+                    appReady = true;
+                    tryInit();
+                }
+            });
+        })();
+    </script>
 </head>
 <body>
 
