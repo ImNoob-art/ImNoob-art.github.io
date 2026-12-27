@@ -4,6 +4,14 @@
 (function () {
 
   const CITIES = [["基辅",30.52,50.45,"ua",1,"capital"],["哈尔科夫",36.23,49.99,"ua",1,"major"],["第聂伯罗",35.04,48.46,"ua",1,"major"],["扎波罗热",35.14,47.84,"ua",1,"major"],["敖德萨",30.73,46.48,"ua",1,"major"],["利沃夫",24.03,49.84,"ua",1,"major"],["赫尔松",32.62,46.64,"ua",1,"oblast"],["苏梅",34.8,50.91,"ua",1,"oblast"],["文尼察",28.47,49.23,"ua",1,"oblast"],["切尔诺夫策",25.93,48.29,"ua",1,"oblast"],["乌日霍罗德",22.29,48.62,"ua",1,"oblast"],["卢茨克",25.33,50.75,"ua",1,"oblast"],["伊万诺-弗兰科夫斯克",24.71,48.92,"ua",2,"oblast"],["罗夫诺",26.25,50.62,"ua",2,"oblast"],["捷尔诺波尔",25.59,49.55,"ua",2,"oblast"],["赫梅利尼茨基",26.98,49.42,"ua",2,"oblast"],["日托米尔",28.66,50.25,"ua",2,"oblast"],["切尔尼戈夫",31.29,51.5,"ua",2,"oblast"],["波尔塔瓦",34.55,49.59,"ua",2,"oblast"],["切尔卡瑟",32.06,49.44,"ua",2,"oblast"],["尼古拉耶夫",31.99,46.97,"ua",2,"oblast"],["顿涅茨克",37.8,48.02,"occ",1,"major"],["马里乌波尔",37.54,47.1,"occ",1,"major"],["塞瓦斯托波尔",33.52,44.62,"occ",1,"major"],["卢甘斯克",39.31,48.57,"occ",1,"oblast"],["辛菲罗波尔",34.1,44.95,"occ",1,"oblast"],["梅利托波尔",35.37,46.84,"occ",1,"town"],["波克罗夫斯克",37.18,48.28,"occ",2,"town"],["北顿涅茨克",38.49,48.95,"occ",2,"town"],["顿河畔罗斯托夫",39.72,47.23,"ru",1,"major"],["沃罗涅日",39.2,51.66,"ru",1,"major"],["克拉斯诺达尔",38.98,45.04,"ru",1,"major"],["库尔斯克",36.19,51.73,"ru",1,"oblast"],["别尔哥罗德",36.59,50.6,"ru",1,"oblast"],["布良斯克",34.37,53.25,"ru",1,"oblast"],["华沙",21.01,52.23,"cap",1,"capital"],["基希讷乌",28.86,47.01,"cap",1,"capital"],["布加勒斯特",26.1,44.43,"cap",1,"capital"]];
+  function i18nT(key, fallback, params) {
+    if (window.SiteI18n && window.SiteI18n.t) return window.SiteI18n.t(key, params);
+    return fallback || key;
+  }
+  function getCityLabel(zhName) {
+    if (window.SiteI18n && window.SiteI18n.getPlaceName) return window.SiteI18n.getPlaceName(zhName);
+    return zhName;
+  }
   const CITY_COLORS = {
     ua:  "#a8dcff", // 更淡的天蓝（乌克兰控制城市）
     ru:  "#ff8f94", // 淡红（俄罗斯本土省会）
@@ -722,8 +730,9 @@
           const [px, py] = proj(ct.x, ct.y, 1200, W, H, sc);
           if (px < 24 || px > W - 92 || py < 24 || py > H - 24) continue;
           const fSize = ct.prio === 1 ? 12.5 : 11;
+          const label = getCityLabel(ct.name);
           ctx.font = `700 ${fSize}px "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif`;
-          const tw = ctx.measureText(ct.name).width;
+          const tw = ctx.measureText(label).width;
           const gap = (ct.tier === "capital" || ct.tier === "major") ? 8 : 7;
           const box = [px - 6, py - fSize * 0.60, px + gap + tw + 2, py + fSize * 0.60];
           if (placed.some(o => !(box[2] < o[0] - 4 || box[0] > o[2] + 4 || box[3] < o[1] - 3 || box[1] > o[3] + 3))) continue;
@@ -751,9 +760,9 @@
           }
           ctx.lineWidth = ct.prio === 1 ? 3.8 : 3.3;
           ctx.strokeStyle = "rgba(8, 11, 16, 0.96)";
-          ctx.strokeText(ct.name, px + gap, py);
+          ctx.strokeText(label, px + gap, py);
           ctx.fillStyle = col;
-          ctx.fillText(ct.name, px + gap, py);
+          ctx.fillText(label, px + gap, py);
         }
       }
 
@@ -1048,6 +1057,7 @@
   let activeEngine = null;
   let activeMount = null;
   let activeFsCleanup = null;
+  let activeLangUnsub = null;
 
   function setupFullscreenControl(mountEl, getEngine) {
     const fsBtns = Array.from(mountEl.querySelectorAll("#d25FsBtn, #d25MobileFsBtn"));
@@ -1056,6 +1066,12 @@
     const SHRINK_PATH = '<path d="M6 2v4H2M10 6V2h4M10 14v-4h4M6 10v4H2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/>';
 
     let isFs = false;
+    function syncFsLabels() {
+      fsBtns.forEach(btn => {
+        const fsTxt = btn.querySelector(".d25-fs-txt");
+        if (fsTxt) fsTxt.textContent = isFs ? i18nT("d25.fsExit", "退出") : i18nT("d25.fsEnter", "全屏");
+      });
+    }
     function applyFs(next) {
       isFs = !!next;
       mountEl.classList.toggle("is-fullscreen", isFs);
@@ -1064,11 +1080,10 @@
       fsBtns.forEach(btn => {
         btn.classList.toggle("is-on", isFs);
         btn.setAttribute("aria-pressed", isFs ? "true" : "false");
-        const fsTxt = btn.querySelector(".d25-fs-txt");
         const fsIco = btn.querySelector(".d25-fs-ico");
-        if (fsTxt) fsTxt.textContent = isFs ? "退出" : "全屏";
         if (fsIco) fsIco.innerHTML = isFs ? SHRINK_PATH : EXPAND_PATH;
       });
+      syncFsLabels();
       const eng = getEngine();
       if (eng) requestAnimationFrame(() => eng.resize());
     }
@@ -1078,11 +1093,13 @@
     };
     fsBtns.forEach(btn => btn.addEventListener("click", onClick));
     window.addEventListener("keydown", onKeyDown);
-    return () => {
+    const cleanup = () => {
       if (isFs) applyFs(false);
       fsBtns.forEach(btn => btn.removeEventListener("click", onClick));
       window.removeEventListener("keydown", onKeyDown);
     };
+    cleanup.syncLabels = syncFsLabels;
+    return cleanup;
   }
 
   function getRampCssVertical() {
@@ -1268,19 +1285,19 @@
     mountEl.innerHTML = `
       <div class="d25-stage" id="d25Stage">
         <canvas class="d25-canvas" id="d25Canvas"></canvas>
-        <div class="d25-loader hidden" id="d25Loader">正在加载 2.5D 兵力密度沙盘...</div>
+        <div class="d25-loader hidden" id="d25Loader" data-i18n="d25.loader">${i18nT("d25.loader", "正在加载 2.5D 兵力密度沙盘...")}</div>
 
         <!-- 左上角：简洁英文数据更新日期 -->
         <div class="d25-hud-date">
           <span class="d25-ratio-accent" aria-hidden="true"></span>
-          <span class="d25-date-label">UPDATED</span>
-          <span class="d25-date-val" id="d25DateVal">Loading...</span>
+          <span class="d25-date-label" data-i18n="d25.dateLabel">${i18nT("d25.dateLabel", "UPDATED")}</span>
+          <span class="d25-date-val" id="d25DateVal">${i18nT("site.loading", "Loading...")}</span>
         </div>
 
         <!-- 右上角：左侧橙色竖条 + 无边框深色尖角矩形比例栏 -->
         <div class="d25-hud-ratio">
           <span class="d25-ratio-accent" aria-hidden="true"></span>
-          <span class="d25-ratio-label">乌军 : 俄军</span>
+          <span class="d25-ratio-label" data-i18n="d25.ratioLabel">${i18nT("d25.ratioLabel", "乌军 : 俄军")}</span>
           <span class="d25-ratio-val" id="d25RatioVal">${ratioStr}</span>
         </div>
 
@@ -1290,71 +1307,74 @@
             <div class="d25-hud-legend">
               <div class="d25-legend-head">
                 <span class="d25-legend-accent" aria-hidden="true"></span>
-                <span class="d25-legend-title">兵力密度色阶</span>
+                <span class="d25-legend-title" data-i18n="d25.legendTitle">${i18nT("d25.legendTitle", "兵力密度色阶")}</span>
               </div>
               <div class="d25-legend-body">
                 <div class="d25-legend-bar" id="d25LegendBar"></div>
                 <div class="d25-legend-ticks">
-                  <span>极高</span><span>高密度</span><span>中密度</span><span>低密度</span>
+                  <span data-i18n="d25.tickExtreme">${i18nT("d25.tickExtreme", "极高")}</span>
+                  <span data-i18n="d25.tickHigh">${i18nT("d25.tickHigh", "高密度")}</span>
+                  <span data-i18n="d25.tickMid">${i18nT("d25.tickMid", "中密度")}</span>
+                  <span data-i18n="d25.tickLow">${i18nT("d25.tickLow", "低密度")}</span>
                 </div>
               </div>
             </div>
             <div class="d25-lulc-legend">
             <div class="d25-legend-head">
               <span class="d25-legend-accent" aria-hidden="true"></span>
-              <span class="d25-legend-title">地表覆盖</span>
+              <span class="d25-legend-title" data-i18n="d25.lulcTitle">${i18nT("d25.lulcTitle", "地表覆盖")}</span>
             </div>
             <div class="d25-lulc-list">
-              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#419BDF"></span><span>水体</span></div>
-              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#6eb56f"></span><span>林地</span></div>
-              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#f5de89"></span><span>耕地</span></div>
-              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#ecf1c8"></span><span>草地/灌木</span></div>
-              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#e04f43"></span><span>建设用地</span></div>
-              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#7A87C6"></span><span>湿地植被</span></div>
-              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#fdfaad"></span><span>裸地</span></div>
+              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#419BDF"></span><span data-i18n="d25.lulcWater">${i18nT("d25.lulcWater", "水体")}</span></div>
+              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#6eb56f"></span><span data-i18n="d25.lulcForest">${i18nT("d25.lulcForest", "林地")}</span></div>
+              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#f5de89"></span><span data-i18n="d25.lulcCrop">${i18nT("d25.lulcCrop", "耕地")}</span></div>
+              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#ecf1c8"></span><span data-i18n="d25.lulcGrass">${i18nT("d25.lulcGrass", "草地/灌木")}</span></div>
+              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#e04f43"></span><span data-i18n="d25.lulcBuilt">${i18nT("d25.lulcBuilt", "建设用地")}</span></div>
+              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#7A87C6"></span><span data-i18n="d25.lulcWetland">${i18nT("d25.lulcWetland", "湿地植被")}</span></div>
+              <div class="d25-lulc-item"><span class="d25-lulc-swatch" style="background:#fdfaad"></span><span data-i18n="d25.lulcBare">${i18nT("d25.lulcBare", "裸地")}</span></div>
             </div>
           </div>
           </div>
 
           <div class="d25-switch-dock" id="d25Dock">
             <span class="d25-ratio-accent" aria-hidden="true"></span>
-          <button type="button" class="d25-sw-side is-ru is-active" data-set-mode="ru">俄军</button>
-          <button type="button" class="d25-sw-track is-ru" id="d25SwitchTrack" role="switch" aria-checked="false" aria-label="切换俄军与乌军兵力密度">
+          <button type="button" class="d25-sw-side is-ru is-active" data-set-mode="ru" data-i18n="d25.sideRu">${i18nT("d25.sideRu", "俄军")}</button>
+          <button type="button" class="d25-sw-track is-ru" id="d25SwitchTrack" role="switch" aria-checked="false" data-i18n-aria="d25.switchAria" aria-label="${i18nT("d25.switchAria", "切换俄军与乌军兵力密度")}">
             <span class="d25-sw-flag d25-sw-flag-ru" aria-hidden="true"></span>
             <span class="d25-sw-flag d25-sw-flag-ua" aria-hidden="true"></span>
             <span class="d25-sw-veil" aria-hidden="true"></span>
             <span class="d25-sw-knob" aria-hidden="true"></span>
           </button>
-          <button type="button" class="d25-sw-side is-ua" data-set-mode="ua">乌军</button>
+          <button type="button" class="d25-sw-side is-ua" data-set-mode="ua" data-i18n="d25.sideUa">${i18nT("d25.sideUa", "乌军")}</button>
           </div>
         </div>
 
         <!-- 右下角：三个图层显示开关（云层 / 边界 / 邻国阴影，统一深色橙条风格；移动端收纳为点击弹出的抽屉） -->
         <div class="d25-layer-dock" id="d25LayerDock">
           <span class="d25-ratio-accent" aria-hidden="true"></span>
-          <button type="button" class="d25-layer-btn is-on" data-layer="showClouds" aria-pressed="true"><span class="d25-layer-dot"></span>云层</button>
-          <button type="button" class="d25-layer-btn is-on" data-layer="showBorder" aria-pressed="true"><span class="d25-layer-dot"></span>边界</button>
-          <button type="button" class="d25-layer-btn is-on" data-layer="showNeighborShadow" aria-pressed="true"><span class="d25-layer-dot"></span>邻国阴影</button>
+          <button type="button" class="d25-layer-btn is-on" data-layer="showClouds" aria-pressed="true"><span class="d25-layer-dot"></span><span data-i18n="d25.layerClouds">${i18nT("d25.layerClouds", "云层")}</span></button>
+          <button type="button" class="d25-layer-btn is-on" data-layer="showBorder" aria-pressed="true"><span class="d25-layer-dot"></span><span data-i18n="d25.layerBorder">${i18nT("d25.layerBorder", "边界")}</span></button>
+          <button type="button" class="d25-layer-btn is-on" data-layer="showNeighborShadow" aria-pressed="true"><span class="d25-layer-dot"></span><span data-i18n="d25.layerNeighbor">${i18nT("d25.layerNeighbor", "邻国阴影")}</span></button>
           <span class="d25-layer-sep" aria-hidden="true"></span>
-          <button type="button" class="d25-fs-btn" id="d25FsBtn" aria-pressed="false" title="切换全屏 / 小屏 (Esc 退出)">
+          <button type="button" class="d25-fs-btn" id="d25FsBtn" aria-pressed="false" data-i18n-title="d25.fsTitle" title="${i18nT("d25.fsTitle", "切换全屏 / 小屏 (Esc 退出)")}">
             <svg class="d25-fs-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></svg>
-            <span class="d25-fs-txt">全屏</span>
+            <span class="d25-fs-txt">${i18nT("d25.fsEnter", "全屏")}</span>
           </button>
         </div>
 
         <!-- 移动端专属：右侧缩放按钮 + 右下角精简动作栏（图例 / 图层 / 全屏） -->
-        <div class="d25-zoom-dock" aria-label="地图缩放控制">
-          <button type="button" class="d25-zoom-btn" id="d25ZoomInBtn" aria-label="放大地图">+</button>
-          <button type="button" class="d25-zoom-btn" id="d25ZoomOutBtn" aria-label="缩小地图">−</button>
+        <div class="d25-zoom-dock" aria-label="Zoom">
+          <button type="button" class="d25-zoom-btn" id="d25ZoomInBtn" aria-label="Zoom in">+</button>
+          <button type="button" class="d25-zoom-btn" id="d25ZoomOutBtn" aria-label="Zoom out">−</button>
         </div>
 
         <div class="d25-mobile-actions" id="d25MobileActions">
           <span class="d25-ratio-accent" aria-hidden="true"></span>
-          <button type="button" class="d25-mob-btn" id="d25LegendToggleBtn" aria-expanded="false">图例</button>
-          <button type="button" class="d25-mob-btn" id="d25LayerToggleBtn" aria-expanded="false">图层</button>
+          <button type="button" class="d25-mob-btn" id="d25LegendToggleBtn" aria-expanded="false" data-i18n="d25.mobLegend">${i18nT("d25.mobLegend", "图例")}</button>
+          <button type="button" class="d25-mob-btn" id="d25LayerToggleBtn" aria-expanded="false" data-i18n="d25.mobLayer">${i18nT("d25.mobLayer", "图层")}</button>
           <button type="button" class="d25-mob-btn d25-mob-fs-btn" id="d25MobileFsBtn" aria-pressed="false">
             <svg class="d25-fs-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></svg>
-            <span class="d25-fs-txt">全屏</span>
+            <span class="d25-fs-txt">${i18nT("d25.fsEnter", "全屏")}</span>
           </button>
         </div>
       </div>
@@ -1373,7 +1393,7 @@
       this.unmount();
       const mySeq = (this._seq = (this._seq || 0) + 1);
       activeMount = mountEl;
-      buildStageDom(mountEl, "加载中...");
+      buildStageDom(mountEl, i18nT("site.loading", "加载中..."));
       const loader = mountEl.querySelector("#d25Loader");
       if (loader) loader.classList.remove("hidden");
 
@@ -1461,13 +1481,25 @@
           zoomOutBtn.addEventListener("click", () => { if (activeEngine) activeEngine.zoomBy(0.79); });
         }
         activeFsCleanup = setupFullscreenControl(mountEl, () => activeEngine);
+        if (window.SiteI18n && window.SiteI18n.onChange) {
+          activeLangUnsub = window.SiteI18n.onChange(() => {
+            if (activeMount !== mountEl) return;
+            window.SiteI18n.applyDom(mountEl);
+            if (activeFsCleanup && activeFsCleanup.syncLabels) activeFsCleanup.syncLabels();
+            if (activeEngine) activeEngine.resize();
+          });
+        }
       } catch (err) {
-        if (loader) loader.textContent = (err && err.code === "AUTH_HOST") ? "当前域名未授权访问地图数据" : "2.5D 沙盘数据加载失败";
+        if (loader) loader.textContent = (err && err.code === "AUTH_HOST") ? i18nT("d25.errAuth", "当前域名未授权访问地图数据") : i18nT("d25.errLoad", "2.5D 沙盘数据加载失败");
         console.error("[Density25DViewer]", err);
       }
     },
     unmount() {
       this._seq = (this._seq || 0) + 1;
+      if (activeLangUnsub) {
+        activeLangUnsub();
+        activeLangUnsub = null;
+      }
       if (activeFsCleanup) {
         activeFsCleanup();
         activeFsCleanup = null;

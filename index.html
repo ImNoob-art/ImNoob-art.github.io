@@ -81,22 +81,23 @@
 <body>
 
     <header class="top-bar" id="topBar">
-        <div class="top-brand" id="topBrandHome" title="返回总览">
+        <div class="top-brand" id="topBrandHome" data-i18n-title="nav.backOverviewTitle" title="返回总览">
             <img src="image/D_Kaufman.png" alt="D.Kaufman Avatar" class="user-avatar" id="avatarImg" decoding="async">
             <div class="title-meta-group">
-                <h1 class="site-title">
-                    <span class="title-en">Dora.Kaufman</span>
-                    <span class="title-zh">的地图库</span>
-                </h1>
-                <div class="live-date" id="liveDate">加载中...</div>
+                <h1 class="site-title"><span class="title-en">Dora.Kaufman</span><span class="title-zh" data-i18n="site.titleSuffix">的地图库</span></h1>
+                <div class="live-date" id="liveDate" data-i18n="site.loading">加载中...</div>
             </div>
         </div>
         
         <div class="header-links-group">
+            <div class="lang-switch" role="group" data-i18n-aria="nav.langAria" aria-label="切换界面语言">
+                <button type="button" class="lang-opt is-active" data-lang-opt="zh" aria-pressed="true">中文</button>
+                <button type="button" class="lang-opt" data-lang-opt="en" aria-pressed="false">EN</button>
+            </div>
             <a href="https://kalyna.homes/" target="_blank" rel="noopener noreferrer" class="nav-link-rect link-kalyna">
                 Kalyna OSINT ↗
             </a>
-            <a href="https://www.zhihu.com/people/dick-80-60" target="_blank" rel="noopener noreferrer" class="nav-link-rect link-zhihu">
+            <a href="https://www.zhihu.com/people/dick-80-60" target="_blank" rel="noopener noreferrer" class="nav-link-rect link-zhihu" data-i18n="nav.zhihu">
                 知乎：@D.Kaufman ↗
             </a>
         </div>
@@ -106,7 +107,7 @@
         
         <div class="wrapper-header-zone" id="wrapperHeaderZone">
             <nav class="breadcrumb" id="breadcrumb" aria-label="面包屑导航">
-                <span class="crumb-item active" id="crumbHome" role="button" tabindex="0">总览</span>
+                <span class="crumb-item active" id="crumbHome" role="button" tabindex="0" data-i18n="crumb.home">总览</span>
                 <span class="crumb-separator hidden" id="crumbSep">&gt;</span>
                 <span class="crumb-item hidden" id="crumbDetail">分类名称</span>
             </nav>
@@ -116,7 +117,7 @@
             </div>
         </div>
 
-        <div class="site-global-intro" id="siteGlobalIntro">
+        <div class="site-global-intro" id="siteGlobalIntro" data-i18n="site.intro">
             这里是D.Kaufman的地图作品展示网页，主要展示2025年9月以来俄乌战争相关的细致化地图作品。由于地图数据的庞杂性和符号系统的难处理性，相关内容无法在可操作的网页地图上完整显示，因此以图片形式展示。本地图集的最大特点是展示了俄乌战争中双方前线部队的兵力密度，其分析原理并不复杂，但众多OSINT分析师从未进行相关分析，其具体细节图可在下方查看。若各位觉得网站不错，不妨多多转发。更多内容请关注知乎账户@D.kaufman和Kalyna OSINT(B站知乎同名)。
         </div>
         
@@ -126,9 +127,9 @@
             <!-- 兵力密度 2.5D 态势沙盘与图集专题页 (#/density) -->
             <section class="density-view hidden" id="densityView" aria-label="兵力密度 2.5D 态势沙盘与图集">
                 <div class="control-header">
-                    <button type="button" class="back-btn" id="densityBackBtn">← 返回总览</button>
+                    <button type="button" class="back-btn" id="densityBackBtn" data-i18n="detail.backOverview">← 返回总览</button>
                     <div class="title-with-logo-wp">
-                        <h2 class="current-front-title">兵力密度 · 2.5D 态势沙盘</h2>
+                        <h2 class="current-front-title" data-i18n="page.densityTitle">兵力密度 · 2.5D 态势沙盘</h2>
                     </div>
                 </div>
 
@@ -136,8 +137,8 @@
 
                 <section class="category-section density-folders-section">
                     <div class="category-header-group">
-                        <h2 class="category-title">兵力密度/兵力热力图</h2>
-                        <div class="category-desc">这里是定量化兵力配置图，采用不同公里网格进行离散化兵力统计与叠加显示。你可以明显看出哪些区域是某一方的兵力集中重点，又有哪些区域的兵力明显不足。</div>
+                        <h2 class="category-title" data-i18n="cat.density.title">兵力密度/兵力热力图</h2>
+                        <div class="category-desc" data-i18n="cat.density.desc">这里是定量化兵力配置图，采用不同公里网格进行离散化兵力统计与叠加显示。你可以明显看出哪些区域是某一方的兵力集中重点，又有哪些区域的兵力明显不足。</div>
                     </div>
                     <div class="category-grid" id="densityFoldersGrid"></div>
                 </section>
@@ -146,9 +147,9 @@
                         <!-- 兵棋 2.5D 态势沙盘与具体前线图集专题页 (#/frontline) -->
             <section class="frontline-view hidden" id="frontlineView" aria-label="兵棋2.5D展示与图集">
                 <div class="control-header">
-                    <button type="button" class="back-btn" id="frontlineBackBtn">← 返回总览</button>
+                    <button type="button" class="back-btn" id="frontlineBackBtn" data-i18n="detail.backOverview">← 返回总览</button>
                     <div class="title-with-logo-wp">
-                        <h2 class="current-front-title">兵棋2.5D展示与图集</h2>
+                        <h2 class="current-front-title" data-i18n="page.frontlineTitle">兵棋2.5D展示与图集</h2>
                     </div>
                 </div>
 
@@ -156,8 +157,8 @@
 
                 <section class="category-section frontline-folders-section">
                     <div class="category-header-group">
-                        <h2 class="category-title">具体前线</h2>
-                        <div class="category-desc">在这里可以找到不同的大比例尺区域下的具体地图。</div>
+                        <h2 class="category-title" data-i18n="cat.specificFront.title">具体前线</h2>
+                        <div class="category-desc" data-i18n="cat.specificFront.desc">在这里可以找到不同的大比例尺区域下的具体地图。</div>
                     </div>
                     <div class="category-grid" id="frontlineFoldersGrid"></div>
                 </section>
@@ -166,7 +167,7 @@
             <section class="detail-view hidden" id="detailView" aria-label="地图详情查看器">
                 
                 <div class="control-header" id="controlHeader">
-                    <button type="button" class="back-btn" id="backBtn">← 返回总览</button>
+                    <button type="button" class="back-btn" id="backBtn" data-i18n="detail.backOverview">← 返回总览</button>
                     <div class="title-with-logo-wp">
                         <h2 class="current-front-title" id="frontTitle">分类名称</h2>
                         <span class="map-meta-badge" id="mapMetaBadge"></span>
@@ -174,20 +175,20 @@
                 </div>
 
                 <div class="main-lightbox" id="mainLightbox">
-                    <button type="button" class="arrow-btn left" id="prevMap" aria-label="上一期（更早）地图" title="上一期（更早）[←]">‹</button>
+                    <button type="button" class="arrow-btn left" id="prevMap" aria-label="上一期（更早）地图" data-i18n-title="detail.prevTitle" title="上一期（更早）[←]">‹</button>
                     
                     <div class="viewer-window" id="zoomWindow">
                         <canvas id="mapCanvas" class="map-canvas"></canvas>
                         <img id="fallbackMapImg" class="fallback-map-img hidden" src="" alt="地图预览" draggable="false" decoding="async">
-                        <div class="viewer-loader hidden" id="viewerLoader">地图加载中...</div>
+                        <div class="viewer-loader hidden" id="viewerLoader" data-i18n="detail.loading">地图加载中...</div>
                         <div class="zoom-controls-group">
-                            <a class="zoom-hint-tag zoom-raw-link hidden" id="openRawLink" href="#" target="_blank" rel="noopener noreferrer" title="在新标签页打开原始未缩放 JPEG">原图 ↗</a>
-                            <button type="button" class="zoom-hint-tag hidden" id="zoomResetBtn" title="重置缩放 [0]">100% 重置</button>
-                            <button type="button" class="zoom-hint-tag" id="zoomToggleBtn">🔍 点击放大</button>
+                            <a class="zoom-hint-tag zoom-raw-link hidden" id="openRawLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="detail.rawLink" data-i18n-title="detail.rawTitle" title="在新标签页打开原始未缩放 JPEG">原图 ↗</a>
+                            <button type="button" class="zoom-hint-tag hidden" id="zoomResetBtn" data-i18n-title="detail.resetZoomTitle" title="重置缩放 [0]">100% 重置</button>
+                            <button type="button" class="zoom-hint-tag" id="zoomToggleBtn" data-i18n="detail.zoomIn">🔍 点击放大</button>
                         </div>
                     </div>
                     
-                    <button type="button" class="arrow-btn right" id="nextMap" aria-label="下一期（更新）地图" title="下一期（更新）[→]">›</button>
+                    <button type="button" class="arrow-btn right" id="nextMap" aria-label="下一期（更新）地图" data-i18n-title="detail.nextTitle" title="下一期（更新）[→]">›</button>
                 </div>
 
                 <div class="gallery-timeline-wrapper" id="galleryWrapper">
@@ -200,6 +201,7 @@
         </main>
     </div>
 
+    <script src="i18n.js"></script>
     <script src="density25d.js"></script>
     <script src="frontline25d.js"></script>
     <script src="script.js"></script>

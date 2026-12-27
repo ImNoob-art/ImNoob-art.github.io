@@ -221,7 +221,18 @@ function parseDateValue(dateStr) {
     return parts[0] * 10000 + parts[1] * 100 + parts[2];
 }
 
-function formatChineseDate(dateStr) {
+function tStr(key, params) {
+    return (window.SiteI18n && window.SiteI18n.t) ? window.SiteI18n.t(key, params) : key;
+}
+
+function getFrontDisplay(front) {
+    return (window.SiteI18n && window.SiteI18n.getFrontMeta)
+        ? window.SiteI18n.getFrontMeta(front)
+        : { name: front.name, desc: front.desc };
+}
+
+function formatSiteDate(dateStr) {
+    if (window.SiteI18n && window.SiteI18n.formatDate) return window.SiteI18n.formatDate(dateStr);
     const parts = String(dateStr).split("-").map(Number);
     if (parts.length !== 3 || parts.some(Number.isNaN)) return dateStr;
     return `${parts[0]}年${parts[1]}月${parts[2]}日`;
@@ -350,7 +361,7 @@ const CanvasMapViewer = (() => {
 
     function updateZoomBadge() {
         if (isMaxZoom) {
-            zoomResetBtn.textContent = `${Math.round(scale * 100)}% 重置`;
+            zoomResetBtn.textContent = tStr("detail.resetZoom", { pct: Math.round(scale * 100) });
             zoomResetBtn.classList.remove("hidden");
             openRawLink.classList.remove("hidden");
         } else {
@@ -452,7 +463,7 @@ const CanvasMapViewer = (() => {
                 : originalUrl;
 
         resetTransform();
-        loaderEl.textContent = "地图加载中...";
+        loaderEl.textContent = tStr("detail.loading");
         loaderEl.classList.remove("hidden");
 
         releaseBitmapOnly();
@@ -473,7 +484,7 @@ const CanvasMapViewer = (() => {
             };
             fallbackImg.onerror = () => {
                 if (token !== currentLoadToken) return;
-                loaderEl.textContent = "地图加载失败，请检查网络连接";
+                loaderEl.textContent = tStr("detail.loadFailNet");
             };
             fallbackImg.src = fetchUrl;
             return;
@@ -513,7 +524,7 @@ const CanvasMapViewer = (() => {
                 if (token === currentLoadToken) loaderEl.classList.add("hidden");
             };
             fallbackImg.onerror = () => {
-                if (token === currentLoadToken) loaderEl.textContent = "地图加载失败";
+                if (token === currentLoadToken) loaderEl.textContent = tStr("detail.loadFail");
             };
             fallbackImg.src = originalUrl;
         }
@@ -536,7 +547,7 @@ const CanvasMapViewer = (() => {
             return;
         }
 
-        loaderEl.textContent = "提升高清细节中...";
+        loaderEl.textContent = tStr("detail.upgrading");
         loaderEl.classList.remove("hidden");
         try {
             const hiBmp = await decodeBlobWithCap(currentBlob, targetZoomCap);
@@ -720,13 +731,60 @@ const TopicTracker = (() => {
     return { trackView, trackMapDate, trackZoomOpen };
 })();
 
+function updateLiveDateLabel() {
+    const latestDate = getLatestUpdateDate();
+    liveDateEl.textContent = latestDate
+        ? tStr("site.updatedPrefix", { date: formatSiteDate(latestDate) })
+        : tStr("site.mapGallery");
+}
+
+function updateDetailBackLabel(front) {
+    if (!front) return;
+    if (isDensityFront(front)) {
+        backBtn.textContent = tStr("detail.backDensity");
+    } else if (isFrontlineFront(front)) {
+        backBtn.textContent = tStr("detail.backFrontline");
+    } else {
+        backBtn.textContent = tStr("detail.backOverview");
+    }
+}
+
+function refreshLanguageUi() {
+    updateLiveDateLabel();
+    renderGridOverviewOnce();
+
+    if (currentView === "menu") {
+        document.title = tStr("site.docTitleShort");
+    } else if (currentView === "density") {
+        crumbDetail.textContent = tStr("crumb.density");
+        document.title = tStr("site.densityDocTitle");
+    } else if (currentView === "frontline") {
+        crumbDetail.textContent = tStr("crumb.frontline");
+        document.title = tStr("site.frontlineDocTitle");
+    } else if (currentView === "detail" && activeFront) {
+        const disp = getFrontDisplay(activeFront);
+        updateDetailBackLabel(activeFront);
+        crumbDetail.textContent = disp.name;
+        frontTitle.textContent = disp.name;
+        const currentDate = activeDates[activeMapIndex] || "";
+        document.title = tStr("site.detailDocTitle", { name: disp.name, date: currentDate });
+        updateZoomToggleLabel();
+        if (isMaxZoom) {
+            const { scale } = CanvasMapViewer.getTransform();
+            zoomResetBtn.textContent = tStr("detail.resetZoom", { pct: Math.round(scale * 100) });
+        }
+    }
+}
+
 // ================= 5. 初始化与 Hash 路由（支持 #/menu <-> #/detail/<id>/<date>） =================
 function init() {
-    const latestDate = getLatestUpdateDate();
-    liveDateEl.textContent = latestDate ? `更新至 ${formatChineseDate(latestDate)}` : "地图库";
+    updateLiveDateLabel();
 
     renderGridOverviewOnce();
     setupEventListeners();
+    if (window.SiteI18n && window.SiteI18n.onChange) {
+        window.SiteI18n.onChange(refreshLanguageUi);
+    }
     handleRouteFromHash();
     if (window.SiteAnalytics && typeof window.SiteAnalytics.onAppReady === "function") {
         window.SiteAnalytics.onAppReady();
@@ -788,7 +846,7 @@ function showOverviewView(syncHash = true) {
     crumbSep.classList.add("hidden");
     crumbDetail.classList.add("hidden");
 
-    document.title = "D.Kaufman的地图库";
+    document.title = tStr("site.docTitleShort");
     TopicTracker.trackView("menu", "总览", "menu", "总览页");
     if (syncHash) navigateHash("#/menu");
 }
@@ -811,10 +869,10 @@ function showDensityView(syncHash = true) {
     crumbHome.classList.remove("active");
     crumbSep.classList.remove("hidden");
     crumbDetail.classList.remove("hidden");
-    crumbDetail.textContent = "兵力密度/兵力热力图";
+    crumbDetail.textContent = tStr("crumb.density");
     crumbDetail.classList.add("active");
 
-    document.title = "兵力密度 · 2.5D 展示 - D.Kaufman的地图库";
+    document.title = tStr("site.densityDocTitle");
     TopicTracker.trackView("density", "兵力密度", "density_25d", "兵力密度2.5D沙盘");
     if (window.Density25DViewer && density25dMount) {
         window.Density25DViewer.mount(density25dMount);
@@ -840,10 +898,10 @@ function showFrontlineView(syncHash = true) {
     crumbHome.classList.remove("active");
     crumbSep.classList.remove("hidden");
     crumbDetail.classList.remove("hidden");
-    crumbDetail.textContent = "兵棋2.5D展示与图集";
+    crumbDetail.textContent = tStr("crumb.frontline");
     crumbDetail.classList.add("active");
 
-    document.title = "兵棋2.5D展示与图集 - D.Kaufman的地图库";
+    document.title = tStr("site.frontlineDocTitle");
     TopicTracker.trackView("frontline", "前线态势", "frontline_25d", "兵棋2.5D展示与图集");
     if (window.Frontline25DViewer && frontline25dMount) {
         window.Frontline25DViewer.mount(frontline25dMount);
@@ -871,21 +929,16 @@ function showDetailView(front, targetDate = null, syncHash = true) {
     if (frontlineView) frontlineView.classList.add("hidden");
     siteGlobalIntro.classList.add("hidden");
     detailView.classList.remove("hidden");
-    if (isDensityFront(front)) {
-        backBtn.textContent = "← 返回兵力密度";
-    } else if (isFrontlineFront(front)) {
-        backBtn.textContent = "← 返回具体前线";
-    } else {
-        backBtn.textContent = "← 返回总览";
-    }
+    updateDetailBackLabel(front);
 
+    const disp = getFrontDisplay(front);
     crumbHome.classList.remove("active");
     crumbSep.classList.remove("hidden");
     crumbDetail.classList.remove("hidden");
-    crumbDetail.textContent = front.name;
+    crumbDetail.textContent = disp.name;
     crumbDetail.classList.add("active");
 
-    frontTitle.textContent = front.name;
+    frontTitle.textContent = disp.name;
 
     if (!isSameFront) {
         buildTimelineOnce();
@@ -895,6 +948,7 @@ function showDetailView(front, targetDate = null, syncHash = true) {
 
 // ================= 7. 总览页渲染（不打开具体地图绝不请求大图） =================
 function createFrontCardEl(front, onClick) {
+    const disp = front.customDisplay ? { name: front.name, desc: front.desc } : getFrontDisplay(front);
     const card = document.createElement("div");
     card.className = "front-card";
 
@@ -902,7 +956,7 @@ function createFrontCardEl(front, onClick) {
     thumbWp.className = "card-thumb-wp";
     const img = document.createElement("img");
     img.src = front.coverSrc || `thumbs/covers/${front.id}.webp`;
-    img.alt = front.name;
+    img.alt = disp.name;
     img.loading = "lazy";
     img.decoding = "async";
     thumbWp.appendChild(img);
@@ -910,9 +964,9 @@ function createFrontCardEl(front, onClick) {
     const info = document.createElement("div");
     info.className = "card-info";
     const h3 = document.createElement("h3");
-    h3.textContent = front.name;
+    h3.textContent = disp.name;
     const p = document.createElement("p");
-    p.textContent = front.desc;
+    p.textContent = disp.desc;
     info.appendChild(h3);
     info.appendChild(p);
 
@@ -928,6 +982,9 @@ function renderGridOverviewOnce() {
     if (frontlineFoldersGrid) frontlineFoldersGrid.innerHTML = "";
 
     mapProjectData.forEach(catBlock => {
+        const catMeta = (window.SiteI18n && window.SiteI18n.getCategoryMeta)
+            ? window.SiteI18n.getCategoryMeta(catBlock.category, catBlock.desc)
+            : { title: catBlock.category, desc: catBlock.desc };
         const catSection = document.createElement("section");
         catSection.className = "category-section";
 
@@ -936,12 +993,12 @@ function renderGridOverviewOnce() {
 
         const catTitle = document.createElement("h2");
         catTitle.className = "category-title";
-        catTitle.textContent = catBlock.category;
+        catTitle.textContent = catMeta.title;
         headerGroup.appendChild(catTitle);
 
         const catDesc = document.createElement("div");
         catDesc.className = "category-desc";
-        catDesc.textContent = catBlock.desc;
+        catDesc.textContent = catMeta.desc;
         headerGroup.appendChild(catDesc);
 
         catSection.appendChild(headerGroup);
@@ -950,16 +1007,15 @@ function renderGridOverviewOnce() {
         catGrid.className = "category-grid";
 
         if (catBlock.category === DENSITY_CATEGORY_NAME) {
-            // 总览页合并为 1 个兵力密度专题入口，点击进入 #/density（内置 2.5D 交互沙盘 + 6 组静态图集）
             const entryCard = createFrontCardEl({
                 id: "density_25d_entry",
                 coverSrc: "thumbs/covers/density_25d_entry.webp",
-                name: "兵力密度 2.5D 展示与图集",
-                desc: "2.5D 俄乌兵力密度显示沙盘（ESRI LULC + DEM 地形 底图），并包含兵力密度图集。"
+                name: tStr("entry.density.title"),
+                desc: tStr("entry.density.desc"),
+                customDisplay: true
             }, () => showDensityView(true));
             catGrid.appendChild(entryCard);
 
-            // 将原 6 组兵力密度文件夹卡片渲染到 #/density 下方
             if (densityFoldersGrid) {
                 catBlock.items.forEach(front => {
                     densityFoldersGrid.appendChild(
@@ -968,13 +1024,12 @@ function renderGridOverviewOnce() {
                 });
             }
         } else if (catBlock.category === FRONTLINE_CATEGORY_NAME) {
-            // 总览页「前线态势」栏目：首张卡片为「兵棋2.5D展示与图集」，其后并列北方/顿涅茨克/南方总体态势卡片；
-            // 全部 8 个具体前线文件夹渲染到 #/frontline 下方
             const entryCard = createFrontCardEl({
                 id: "frontline_25d_entry",
                 coverSrc: "thumbs/covers/frontline_25d_entry.webp",
-                name: "兵棋2.5D展示与图集",
-                desc: "2.5D俄乌番号显示沙盘，下方包括具体地图"
+                name: tStr("entry.frontline.title"),
+                desc: tStr("entry.frontline.desc"),
+                customDisplay: true
             }, () => showFrontlineView(true));
             catGrid.appendChild(entryCard);
 
@@ -1050,8 +1105,9 @@ function selectMapByIndex(index, syncHash = true) {
     activeMapIndex = clamped;
 
     const currentDate = activeDates[activeMapIndex];
+    const disp = getFrontDisplay(activeFront);
     mapMetaBadge.textContent = `${currentDate}  ·  ${activeMapIndex + 1} / ${activeDates.length}`;
-    document.title = `${activeFront.name} (${currentDate}) - D.Kaufman的地图库`;
+    document.title = tStr("site.detailDocTitle", { name: disp.name, date: currentDate });
 
     prevMapBtn.disabled = activeMapIndex <= 0;
     nextMapBtn.disabled = activeMapIndex >= activeDates.length - 1;
@@ -1079,9 +1135,9 @@ function selectMapByIndex(index, syncHash = true) {
 // ================= 9. 放大模式切换 =================
 function updateZoomToggleLabel() {
     if (isMaxZoom) {
-        zoomToggleBtn.textContent = isMobileViewport() ? "✕ 退出放大" : "❌ 取消放大 (Esc)";
+        zoomToggleBtn.textContent = isMobileViewport() ? tStr("detail.zoomOutMobile") : tStr("detail.zoomOut");
     } else {
-        zoomToggleBtn.textContent = isMobileViewport() ? "🔍 全屏缩放" : "🔍 点击放大";
+        zoomToggleBtn.textContent = isMobileViewport() ? tStr("detail.zoomInMobile") : tStr("detail.zoomIn");
     }
 }
 

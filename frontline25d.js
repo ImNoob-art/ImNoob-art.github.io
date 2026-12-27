@@ -27,6 +27,33 @@
     ];
   }
 
+  function i18nT(key, fallback, params) {
+    if (window.SiteI18n && window.SiteI18n.t) return window.SiteI18n.t(key, params);
+    let out = fallback || key;
+    if (params) {
+      for (const k of Object.keys(params)) {
+        out = out.replace(new RegExp(`\\{${k}\\}`, "g"), String(params[k]));
+      }
+    }
+    return out;
+  }
+  function isEnLang() {
+    return !!(window.SiteI18n && window.SiteI18n.isEn && window.SiteI18n.isEn());
+  }
+  function getTownLabel(zhName) {
+    if (window.SiteI18n && window.SiteI18n.getPlaceName) return window.SiteI18n.getPlaceName(zhName);
+    return zhName;
+  }
+  function getSectorLabel(secId, zhName) {
+    if (window.SiteI18n && window.SiteI18n.getSectorName) return window.SiteI18n.getSectorName(secId, zhName);
+    return zhName;
+  }
+  function getBranchLabel(branchKey) {
+    const zh = BRANCH_ZH[branchKey] || "部队";
+    if (window.SiteI18n && window.SiteI18n.getBranchName) return window.SiteI18n.getBranchName(branchKey, zh);
+    return zh;
+  }
+
   function formatEnDate(dateStr) {
     const m = String(dateStr || "").match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
     if (!m) return dateStr || "—";
@@ -1708,8 +1735,9 @@
           const [px, py] = proj(ct.x, ct.y, 0, W, H, sc);
           if (px < 18 || px > W - 76 || py < 18 || py > H - 18) continue;
           const fSize = ct.prio === 1 ? 12.5 : (ct.prio === 2 ? 11 : 10);
+          const townLabel = getTownLabel(ct.name);
           tCtx.font = `700 ${fSize}px "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif`;
-          const tw = tCtx.measureText(ct.name).width;
+          const tw = tCtx.measureText(townLabel).width;
           const gap = ct.tier === "major" ? 8 : 6.5;
           const box = [px - 5, py - fSize * 0.62, px + gap + tw + 2, py + fSize * 0.62];
           if (placed.some(o => !(box[2] < o[0] - 4 || box[0] > o[2] + 4 || box[3] < o[1] - 3 || box[1] > o[3] + 3))) continue;
@@ -1730,9 +1758,9 @@
           }
           tCtx.lineWidth = ct.prio === 1 ? 3.8 : 3.2;
           tCtx.strokeStyle = "rgba(6, 9, 14, 0.94)";
-          tCtx.strokeText(ct.name, px + gap, py);
+          tCtx.strokeText(townLabel, px + gap, py);
           tCtx.fillStyle = col;
-          tCtx.fillText(ct.name, px + gap, py);
+          tCtx.fillText(townLabel, px + gap, py);
         }
         tCtx.restore();
       }
@@ -2251,10 +2279,12 @@
       const k = Math.max(0.88, Math.min(1.25, W / 1280));
       const pad = Math.round(18 * k);
       const isEdited = hasSandboxEdits();
+      const en = isEnLang();
 
       // 1. 左下角：矢量绘制「图例」+「兵牌」
       if (exportOpts.includeLegend) {
-        const cardW = Math.round(234 * k);
+        const cardW = Math.round((en ? 298 : 234) * k);
+        const colStep = en ? 144 : 112;
         const h1 = Math.round(68 * k);
         const h2 = Math.round(112 * k);
         const gap = Math.round(8 * k);
@@ -2269,7 +2299,7 @@
           tCtx.fillStyle = "#FF6100";
           tCtx.fillRect(x + 10 * k, y + 8 * k, 3 * k, 12 * k);
           tCtx.fillStyle = "#e8eff6";
-          tCtx.font = `700 ${Math.round(11 * k)}px "Microsoft YaHei", Arial, sans-serif`;
+          tCtx.font = `700 ${Math.round(11 * k)}px "Helvetica Neue", "Microsoft YaHei", Arial, sans-serif`;
           tCtx.textAlign = "left";
           tCtx.textBaseline = "middle";
           tCtx.fillText(title, x + 19 * k, y + 14 * k);
@@ -2283,18 +2313,18 @@
         };
 
         // 卡片 1：图例
-        drawCardFrame(x0, y1, cardW, h1, "图例");
+        drawCardFrame(x0, y1, cardW, h1, i18nT("f25.legendTitle", "图例"));
         const legItems = [
-          ["实际控制", "ctrl"], ["渗透区域", "infil"],
-          ["乌军算子 / 矩旗", "ua"], ["俄军算子 / 菱旗", "ru"]
+          [i18nT("f25.legCtrl", "实际控制"), "ctrl"], [i18nT("f25.legInfil", "渗透区域"), "infil"],
+          [i18nT("f25.legUa", "乌军算子 / 矩旗"), "ua"], [i18nT("f25.legRu", "俄军算子 / 菱旗"), "ru"]
         ];
         tCtx.save();
-        tCtx.font = `600 ${Math.round(10.5 * k)}px "Microsoft YaHei", Arial, sans-serif`;
+        tCtx.font = `600 ${Math.round((en ? 10 : 10.5) * k)}px "Helvetica Neue", "Microsoft YaHei", Arial, sans-serif`;
         tCtx.textAlign = "left";
         tCtx.textBaseline = "middle";
         for (let i = 0; i < legItems.length; i++) {
           const col = i % 2, row = Math.floor(i / 2);
-          const rx = x0 + (10 + col * 112) * k;
+          const rx = x0 + (10 + col * colStep) * k;
           const ry = y1 + (34 + row * 18) * k;
           const sw = 14 * k, sh = 10 * k;
           if (legItems[i][1] === "ctrl") {
@@ -2323,22 +2353,22 @@
         tCtx.restore();
 
         // 卡片 2：兵牌
-        drawCardFrame(x0, y2, cardW, h2, "兵牌");
+        drawCardFrame(x0, y2, cardW, h2, i18nT("f25.natoTitle", "兵牌"));
         const natoItems = [
-          ["#4da34d", "#111", "✕", "步兵/机步/AC"],
-          ["#f0b200", "#111", "⬭", "装甲/重机/突击"],
-          ["#e62e2e", "#111", "●", "炮兵/防空"],
-          ["#b52961", "#ffd242", "✕", "乌空突 / 俄VDV"],
-          ["#87adc0", "#0c3b55", "⚓", "乌海步 / 俄海步"],
-          ["#c8eba0", "#111", "✕", "国民警卫队"],
-          ["#243597", "#fff", "▾", "无人机"],
-          ["#ffffff", "#111", "▲", "山地/警察/工兵"]
+          ["#4da34d", "#111", "✕", i18nT("f25.natoInf", "步兵/机步/AC")],
+          ["#f0b200", "#111", "⬭", i18nT("f25.natoArmor", "装甲/重机/突击")],
+          ["#e62e2e", "#111", "●", i18nT("f25.natoArty", "炮兵/防空")],
+          ["#b52961", "#ffd242", "✕", i18nT("f25.natoAir", "乌空突 / 俄VDV")],
+          ["#87adc0", "#0c3b55", "⚓", i18nT("f25.natoMar", "乌海步 / 俄海步")],
+          ["#c8eba0", "#111", "✕", i18nT("f25.natoNg", "国民警卫队")],
+          ["#243597", "#fff", "▾", i18nT("f25.natoUav", "无人机")],
+          ["#ffffff", "#111", "▲", i18nT("f25.natoMtn", "山地/警察/工兵")]
         ];
         tCtx.save();
         for (let i = 0; i < natoItems.length; i++) {
           const [bg, fg, sym, label] = natoItems[i];
           const col = i % 2, row = Math.floor(i / 2);
-          const rx = x0 + (10 + col * 112) * k;
+          const rx = x0 + (10 + col * colStep) * k;
           const ry = y2 + (35 + row * 18) * k;
           const sw = 16 * k, sh = 11 * k;
           tCtx.fillStyle = bg;
@@ -2350,7 +2380,7 @@
           tCtx.textAlign = "center"; tCtx.textBaseline = "middle";
           tCtx.fillText(sym, rx + sw * 0.5, ry + 0.5);
           tCtx.fillStyle = "#d0dae4";
-          tCtx.font = `600 ${Math.round(10.5 * k)}px "Microsoft YaHei", Arial, sans-serif`;
+          tCtx.font = `600 ${Math.round((en ? 10 : 10.5) * k)}px "Helvetica Neue", "Microsoft YaHei", Arial, sans-serif`;
           tCtx.textAlign = "left";
           tCtx.fillText(label, rx + sw + 6 * k, ry);
         }
@@ -2375,14 +2405,14 @@
 
       baseY -= Math.round(16 * k);
       tCtx.fillStyle = "rgba(255, 255, 255, 0.78)";
-      tCtx.font = `800 ${Math.round(15 * k)}px "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif`;
-      tCtx.fillText("Dora.Kaufman 的地图库", rightX, baseY);
+      tCtx.font = `800 ${Math.round(15 * k)}px "Helvetica Neue", "Microsoft YaHei", Arial, sans-serif`;
+      tCtx.fillText(i18nT("f25.wmTitle", "Dora.Kaufman 的地图库"), rightX, baseY);
 
       if (isEdited) {
         baseY -= Math.round(20 * k);
         tCtx.fillStyle = "rgba(255, 206, 150, 0.84)";
-        tCtx.font = `700 ${Math.round(11.5 * k)}px "Microsoft YaHei", Arial, sans-serif`;
-        tCtx.fillText("推演示意 · 非实际战线", rightX, baseY);
+        tCtx.font = `700 ${Math.round(11.5 * k)}px "Helvetica Neue", "Microsoft YaHei", Arial, sans-serif`;
+        tCtx.fillText(i18nT("f25.wmSandbox", "推演示意 · 非实际战线"), rightX, baseY);
       }
       tCtx.restore();
     }
@@ -3239,7 +3269,7 @@
           name: it.u.name,
           level: it.u.level,
           ech: getEchelonMark(it.u.level),
-          branchZh: BRANCH_ZH[it.u.branch] || "部队",
+          branchZh: getBranchLabel(it.u.branch),
           faction: it.u.faction
         }));
       },
@@ -3404,30 +3434,31 @@
   let activeEngine = null;
   let activeMount = null;
   let activeFsCleanup = null;
+  let activeLangUnsub = null;
   let mountSeq = 0;
 
   function buildStageDom(mountEl) {
     const sectorButtons = FRONT_SECTORS.map(s =>
-      `<button type="button" class="f25-sector-btn${s.id === "Dobropillia" ? " is-active" : ""}" data-sector-id="${s.id}">${s.name}</button>`
+      `<button type="button" class="f25-sector-btn${s.id === "Dobropillia" ? " is-active" : ""}" data-sector-id="${s.id}">${getSectorLabel(s.id, s.name)}</button>`
     ).join("");
 
     mountEl.innerHTML = `
       <div class="f25-stage" id="f25Stage">
         <canvas class="f25-canvas" id="f25Canvas"></canvas>
-        <div class="f25-loader" id="f25Loader">正在加载 2.5D 前线高精地形与俄乌兵棋数据...</div>
+        <div class="f25-loader" id="f25Loader" data-i18n="f25.loader">${i18nT("f25.loader", "正在加载 2.5D 前线高精地形与俄乌兵棋数据...")}</div>
 
         <!-- 左上角：更新日期 + 水平旋转罗盘 + 部队番号搜索（区分俄军/乌军） -->
         <div class="f25-hud-top-left">
           <div class="f25-date-bar">
             <span class="f25-accent" aria-hidden="true"></span>
-            <span class="f25-date-label">UPDATED</span>
-            <span class="f25-date-val" id="f25DateVal">Loading...</span>
+            <span class="f25-date-label" data-i18n="f25.dateLabel">${i18nT("f25.dateLabel", "UPDATED")}</span>
+            <span class="f25-date-val" id="f25DateVal">${i18nT("site.loading", "Loading...")}</span>
           </div>
 
-          <div class="f25-yaw-dock" title="右键左右拖动或按 Q / E 水平旋转底图（点击罗盘复位 45°）">
+          <div class="f25-yaw-dock" data-i18n-title="f25.yawTitle" title="${i18nT("f25.yawTitle", "右键左右拖动或按 Q / E 水平旋转底图（点击罗盘复位 45°）")}">
             <span class="f25-accent" aria-hidden="true"></span>
-            <button type="button" class="f25-yaw-btn" id="f25YawLeft" aria-label="向左旋转视角">⟲</button>
-            <button type="button" class="f25-compass-btn" id="f25YawReset" aria-label="复位视角至 45°">
+            <button type="button" class="f25-yaw-btn" id="f25YawLeft" aria-label="Rotate left">⟲</button>
+            <button type="button" class="f25-compass-btn" id="f25YawReset" aria-label="Reset rotation to 45°">
               <svg class="f25-compass-svg" id="f25CompassSvg" viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="12" cy="12" r="10" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1.4"/>
                 <polygon points="12,3 15.2,12 12,10.5 8.8,12" fill="#FF6100"/>
@@ -3435,41 +3466,41 @@
               </svg>
               <span class="f25-yaw-deg" id="f25YawDeg">45°</span>
             </button>
-            <button type="button" class="f25-yaw-btn" id="f25YawRight" aria-label="向右旋转视角">⟳</button>
+            <button type="button" class="f25-yaw-btn" id="f25YawRight" aria-label="Rotate right">⟳</button>
           </div>
 
           <div class="f25-search-dock" id="f25SearchDock">
             <span class="f25-accent" aria-hidden="true"></span>
-            <div class="f25-search-faction" role="group" aria-label="选择搜索阵营">
-              <button type="button" class="f25-sf-btn is-ua is-on" data-sf="ua" aria-pressed="true">乌军</button>
-              <button type="button" class="f25-sf-btn is-ru" data-sf="ru" aria-pressed="false">俄军</button>
+            <div class="f25-search-faction" role="group" aria-label="Faction">
+              <button type="button" class="f25-sf-btn is-ua is-on" data-sf="ua" aria-pressed="true" data-i18n="f25.searchUa">${i18nT("f25.searchUa", "乌军")}</button>
+              <button type="button" class="f25-sf-btn is-ru" data-sf="ru" aria-pressed="false" data-i18n="f25.searchRu">${i18nT("f25.searchRu", "俄军")}</button>
             </div>
-            <input type="text" class="f25-search-input" id="f25SearchInput" placeholder="搜乌军番号" autocomplete="off" aria-label="搜索部队番号" />
-            <button type="button" class="f25-search-clear hidden" id="f25SearchClear" aria-label="清空搜索">×</button>
-            <button type="button" class="f25-search-close" id="f25SearchClose" aria-label="收起搜索">收起</button>
+            <input type="text" class="f25-search-input" id="f25SearchInput" placeholder="${i18nT("f25.searchPhUa", "搜乌军番号")}" autocomplete="off" aria-label="Search unit" />
+            <button type="button" class="f25-search-clear hidden" id="f25SearchClear" aria-label="Clear">×</button>
+            <button type="button" class="f25-search-close" id="f25SearchClose" aria-label="Close" data-i18n="f25.searchClose">${i18nT("f25.searchClose", "收起")}</button>
             <div class="f25-search-drop hidden" id="f25SearchDrop" role="listbox"></div>
           </div>
 
-          <button type="button" class="f25-mob-search-btn" id="f25MobSearchBtn" aria-label="展开番号搜索" aria-expanded="false">🔍 搜番号</button>
+          <button type="button" class="f25-mob-search-btn" id="f25MobSearchBtn" aria-expanded="false" data-i18n="f25.mobSearch">${i18nT("f25.mobSearch", "🔍 搜番号")}</button>
         </div>
 
         <!-- 部队情报浮卡（推演模式下底部自动附加标灰/隐藏/还原触控按钮） -->
         <div class="f25-unit-card hidden" id="f25UnitCard">
           <div class="f25-uc-top">
             <div class="f25-uc-name" id="f25UcName"></div>
-            <button type="button" class="f25-uc-close" id="f25UcClose" aria-label="关闭情报卡">×</button>
+            <button type="button" class="f25-uc-close" id="f25UcClose" aria-label="Close">×</button>
           </div>
           <div class="f25-uc-badges" id="f25UcBadges"></div>
           <div class="f25-uc-grid" id="f25UcGrid"></div>
           <div class="f25-uc-sb-actions hidden" id="f25UcSbActions">
-            <button type="button" class="f25-uc-sb-btn" id="f25UcDimBtn">标灰</button>
-            <button type="button" class="f25-uc-sb-btn" id="f25UcHideBtn">隐藏</button>
-            <button type="button" class="f25-uc-sb-btn" id="f25UcResetBtn">还原</button>
+            <button type="button" class="f25-uc-sb-btn" id="f25UcDimBtn">${i18nT("f25.ucDim", "标灰")}</button>
+            <button type="button" class="f25-uc-sb-btn" id="f25UcHideBtn">${i18nT("f25.ucHide", "隐藏")}</button>
+            <button type="button" class="f25-uc-sb-btn" id="f25UcResetBtn" data-i18n="f25.ucReset">${i18nT("f25.ucReset", "还原")}</button>
           </div>
         </div>
 
         <!-- 右上角：8 个具体战线快速聚焦切换条 -->
-        <div class="f25-sector-bar" id="f25SectorBar" aria-label="具体战线快速聚焦">
+        <div class="f25-sector-bar" id="f25SectorBar" aria-label="Sectors">
           <span class="f25-accent" aria-hidden="true"></span>
           <div class="f25-sector-list">${sectorButtons}</div>
         </div>
@@ -3477,38 +3508,38 @@
         <!-- 左下角：上=「图例」（占领区与阵营），下=「兵牌」（北约现代彩色兵牌；移动端可由底部按钮抽屉展开） -->
         <div class="f25-bottom-left" id="f25LegendDrawer">
           <div class="f25-sheet-head">
-            <span class="f25-sheet-title">图例与兵牌说明</span>
-            <button type="button" class="f25-sheet-close" id="f25LegendCloseBtn" aria-label="关闭图例">×</button>
+            <span class="f25-sheet-title" data-i18n="f25.legendSheetTitle">${i18nT("f25.legendSheetTitle", "图例与兵牌说明")}</span>
+            <button type="button" class="f25-sheet-close" id="f25LegendCloseBtn" aria-label="Close">×</button>
           </div>
           <div class="f25-legend-card">
             <div class="f25-legend-head">
               <span class="f25-legend-accent" aria-hidden="true"></span>
-              <span class="f25-legend-title">图例</span>
+              <span class="f25-legend-title" data-i18n="f25.legendTitle">${i18nT("f25.legendTitle", "图例")}</span>
             </div>
             <div class="f25-legend-cols">
-              <div class="f25-leg-row"><span class="f25-swatch" style="background:rgba(196,42,40,0.72)"></span><span>实际控制</span></div>
-              <div class="f25-leg-row"><span class="f25-swatch f25-swatch-hatch"></span><span>渗透区域</span></div>
-              <div class="f25-leg-row"><span class="f25-swatch f25-swatch-ua"></span><span>乌军算子 / 矩旗</span></div>
-              <div class="f25-leg-row"><span class="f25-swatch f25-swatch-ru"></span><span>俄军算子 / 菱旗</span></div>
+              <div class="f25-leg-row"><span class="f25-swatch" style="background:rgba(196,42,40,0.72)"></span><span data-i18n="f25.legCtrl">${i18nT("f25.legCtrl", "实际控制")}</span></div>
+              <div class="f25-leg-row"><span class="f25-swatch f25-swatch-hatch"></span><span data-i18n="f25.legInfil">${i18nT("f25.legInfil", "渗透区域")}</span></div>
+              <div class="f25-leg-row"><span class="f25-swatch f25-swatch-ua"></span><span data-i18n="f25.legUa">${i18nT("f25.legUa", "乌军算子 / 矩旗")}</span></div>
+              <div class="f25-leg-row"><span class="f25-swatch f25-swatch-ru"></span><span data-i18n="f25.legRu">${i18nT("f25.legRu", "俄军算子 / 菱旗")}</span></div>
             </div>
           </div>
 
           <div class="f25-legend-card">
             <div class="f25-legend-head">
               <span class="f25-legend-accent" aria-hidden="true"></span>
-              <span class="f25-legend-title">兵牌</span>
+              <span class="f25-legend-title" data-i18n="f25.natoTitle">${i18nT("f25.natoTitle", "兵牌")}</span>
             </div>
             <div class="f25-legend-cols">
-              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#4da34d">✕</span><span>步兵/机步/AC</span></div>
-              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#f0b200">⬭</span><span>装甲/重机/突击</span></div>
-              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#e62e2e">●</span><span>炮兵/防空</span></div>
-              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#b52961;color:#ffd242">✕</span><span>乌空突 / 俄VDV</span></div>
-              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#87adc0;color:#0c3b55">⚓</span><span>乌海步 / 俄海步</span></div>
-              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#c8eba0">✕</span><span>国民警卫队</span></div>
-              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#243597;color:#fff">▾</span><span>无人机</span></div>
-              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#ffffff">▲</span><span>山地/警察/工兵</span></div>
+              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#4da34d">✕</span><span data-i18n="f25.natoInf">${i18nT("f25.natoInf", "步兵/机步/AC")}</span></div>
+              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#f0b200">⬭</span><span data-i18n="f25.natoArmor">${i18nT("f25.natoArmor", "装甲/重机/突击")}</span></div>
+              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#e62e2e">●</span><span data-i18n="f25.natoArty">${i18nT("f25.natoArty", "炮兵/防空")}</span></div>
+              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#b52961;color:#ffd242">✕</span><span data-i18n="f25.natoAir">${i18nT("f25.natoAir", "乌空突 / 俄VDV")}</span></div>
+              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#87adc0;color:#0c3b55">⚓</span><span data-i18n="f25.natoMar">${i18nT("f25.natoMar", "乌海步 / 俄海步")}</span></div>
+              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#c8eba0">✕</span><span data-i18n="f25.natoNg">${i18nT("f25.natoNg", "国民警卫队")}</span></div>
+              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#243597;color:#fff">▾</span><span data-i18n="f25.natoUav">${i18nT("f25.natoUav", "无人机")}</span></div>
+              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#ffffff">▲</span><span data-i18n="f25.natoMtn">${i18nT("f25.natoMtn", "山地/警察/工兵")}</span></div>
             </div>
-            <div class="f25-echelon-note">WASD 移动 · 右键/Q/E 旋转视角 · 点击单位显示指挥链</div>
+            <div class="f25-echelon-note" data-i18n="f25.hintBottom">${i18nT("f25.hintBottom", "WASD 移动 · 右键/Q/E 旋转视角 · 点击单位显示指挥链")}</div>
           </div>
         </div>
 
@@ -3516,74 +3547,74 @@
         <div class="f25-sandbox-bar hidden" id="f25SandboxBar">
           <span class="f25-accent" aria-hidden="true"></span>
           <div class="f25-sb-inner">
-            <span class="f25-sb-badge" id="f25SbBadge">推演模式</span>
-            <button type="button" class="f25-sb-tool is-on" data-sb-tool="move"><span class="f25-lbl-full">移动算子</span><span class="f25-lbl-short">移动</span></button>
-            <button type="button" class="f25-sb-tool" data-sb-tool="arrow_ru"><span class="f25-lbl-full">红箭标绘</span><span class="f25-lbl-short">红箭</span></button>
-            <button type="button" class="f25-sb-tool" data-sb-tool="arrow_ua"><span class="f25-lbl-full">蓝箭标绘</span><span class="f25-lbl-short">蓝箭</span></button>
+            <span class="f25-sb-badge" id="f25SbBadge">${i18nT("f25.sbBadge", "推演模式")}</span>
+            <button type="button" class="f25-sb-tool is-on" data-sb-tool="move"><span class="f25-lbl-full" data-i18n="f25.sbMoveFull">${i18nT("f25.sbMoveFull", "移动算子")}</span><span class="f25-lbl-short" data-i18n="f25.sbMoveShort">${i18nT("f25.sbMoveShort", "移动")}</span></button>
+            <button type="button" class="f25-sb-tool" data-sb-tool="arrow_ru"><span class="f25-lbl-full" data-i18n="f25.sbRuArrowFull">${i18nT("f25.sbRuArrowFull", "红箭标绘")}</span><span class="f25-lbl-short" data-i18n="f25.sbRuArrowShort">${i18nT("f25.sbRuArrowShort", "红箭")}</span></button>
+            <button type="button" class="f25-sb-tool" data-sb-tool="arrow_ua"><span class="f25-lbl-full" data-i18n="f25.sbUaArrowFull">${i18nT("f25.sbUaArrowFull", "蓝箭标绘")}</span><span class="f25-lbl-short" data-i18n="f25.sbUaArrowShort">${i18nT("f25.sbUaArrowShort", "蓝箭")}</span></button>
             <span class="f25-layer-sep" aria-hidden="true"></span>
-            <button type="button" class="f25-sb-btn is-on" id="f25SbTrailsBtn" aria-pressed="true"><span class="f25-layer-dot"></span>轨迹</button>
-            <button type="button" class="f25-sb-btn" id="f25SbUndoBtn" title="撤销上一步 (Ctrl+Z)" disabled>撤销</button>
-            <button type="button" class="f25-sb-btn" id="f25SbResetBtn" title="还原所有算子与标绘" disabled>还原</button>
+            <button type="button" class="f25-sb-btn is-on" id="f25SbTrailsBtn" aria-pressed="true"><span class="f25-layer-dot"></span><span data-i18n="f25.sbTrails">${i18nT("f25.sbTrails", "轨迹")}</span></button>
+            <button type="button" class="f25-sb-btn" id="f25SbUndoBtn" data-i18n="f25.sbUndo" data-i18n-title="f25.sbUndoTitle" title="${i18nT("f25.sbUndoTitle", "撤销上一步 (Ctrl+Z)")}" disabled>${i18nT("f25.sbUndo", "撤销")}</button>
+            <button type="button" class="f25-sb-btn" id="f25SbResetBtn" data-i18n="f25.sbReset" data-i18n-title="f25.sbResetTitle" title="${i18nT("f25.sbResetTitle", "还原所有算子与标绘")}" disabled>${i18nT("f25.sbReset", "还原")}</button>
             <span class="f25-layer-sep" aria-hidden="true"></span>
-            <button type="button" class="f25-sb-btn is-accent" id="f25SbShotBtn">截图</button>
-            <button type="button" class="f25-sb-btn is-exit" id="f25SbExitBtn"><span class="f25-lbl-full">退出并还原</span><span class="f25-lbl-short">退出</span></button>
+            <button type="button" class="f25-sb-btn is-accent" id="f25SbShotBtn" data-i18n="f25.sbShot">${i18nT("f25.sbShot", "截图")}</button>
+            <button type="button" class="f25-sb-btn is-exit" id="f25SbExitBtn"><span class="f25-lbl-full" data-i18n="f25.sbExitFull">${i18nT("f25.sbExitFull", "退出并还原")}</span><span class="f25-lbl-short" data-i18n="f25.sbExitShort">${i18nT("f25.sbExitShort", "退出")}</span></button>
           </div>
           <div class="f25-sb-hint" id="f25SbHint">
-            <span class="f25-hint-desktop">左键拖动算子跨格移动/互换（零堆叠） · 单击右键可标灰/隐藏/还原单位或删箭头 · Ctrl+Z 撤销</span>
-            <span class="f25-hint-mobile">单指拖动移兵/画箭 · 点选单位可标灰/隐藏 · 点箭头可删 · 双指缩放旋转</span>
+            <span class="f25-hint-desktop" data-i18n="f25.sbHintDesktop">${i18nT("f25.sbHintDesktop", "左键拖动算子跨格移动/互换（零堆叠） · 单击右键可标灰/隐藏/还原单位或删箭头 · Ctrl+Z 撤销")}</span>
+            <span class="f25-hint-mobile" data-i18n="f25.sbHintMobile">${i18nT("f25.sbHintMobile", "单指拖动移兵/画箭 · 点选单位可标灰/隐藏 · 点箭头可删 · 双指缩放旋转")}</span>
           </div>
         </div>
 
         <!-- 推演模式单算子右键/长按菜单 -->
         <div class="f25-ctx-menu hidden" id="f25CtxMenu" role="menu">
-          <div class="f25-ctx-title" id="f25CtxTitle">单位</div>
-          <button type="button" class="f25-ctx-item" id="f25CtxDimBtn">标灰（撤防 / 损毁）</button>
-          <button type="button" class="f25-ctx-item" id="f25CtxHideBtn">临时隐藏</button>
-          <button type="button" class="f25-ctx-item" id="f25CtxResetBtn">还原此单位</button>
+          <div class="f25-ctx-title" id="f25CtxTitle">Unit</div>
+          <button type="button" class="f25-ctx-item" id="f25CtxDimBtn">${i18nT("f25.ctxDim", "标灰（撤防 / 损毁）")}</button>
+          <button type="button" class="f25-ctx-item" id="f25CtxHideBtn">${i18nT("f25.ctxHide", "临时隐藏")}</button>
+          <button type="button" class="f25-ctx-item" id="f25CtxResetBtn" data-i18n="f25.ctxReset">${i18nT("f25.ctxReset", "还原此单位")}</button>
         </div>
 
         <!-- 推演模式触控箭头快捷删除气泡 -->
         <div class="f25-arrow-pop hidden" id="f25ArrowPop" role="menu">
-          <button type="button" class="f25-arrow-del-btn" id="f25ArrowDelBtn">✕ 删除此进攻箭头</button>
+          <button type="button" class="f25-arrow-del-btn" id="f25ArrowDelBtn" data-i18n="f25.arrowDel">${i18nT("f25.arrowDel", "✕ 删除此进攻箭头")}</button>
         </div>
 
         <!-- 纯净地图截图导出确认弹窗 -->
-        <div class="f25-shot-backdrop hidden" id="f25ShotModal" role="dialog" aria-modal="true" aria-label="地图截图导出">
+        <div class="f25-shot-backdrop hidden" id="f25ShotModal" role="dialog" aria-modal="true" aria-label="Screenshot Export">
           <div class="f25-shot-dialog">
             <div class="f25-shot-head">
               <div class="f25-shot-title-wrap">
                 <span class="f25-legend-accent" aria-hidden="true"></span>
-                <span class="f25-shot-title">地图截图导出</span>
-                <span class="f25-shot-mode-pill hidden" id="f25ShotSandboxPill">推演示意水印</span>
+                <span class="f25-shot-title" data-i18n="f25.shotTitle">${i18nT("f25.shotTitle", "地图截图导出")}</span>
+                <span class="f25-shot-mode-pill hidden" id="f25ShotSandboxPill" data-i18n="f25.shotSandboxPill">${i18nT("f25.shotSandboxPill", "推演示意水印")}</span>
               </div>
-              <button type="button" class="f25-uc-close" id="f25ShotCloseBtn" aria-label="关闭截图窗口">×</button>
+              <button type="button" class="f25-uc-close" id="f25ShotCloseBtn" aria-label="Close">×</button>
             </div>
 
             <div class="f25-shot-preview-wrap">
               <canvas class="f25-shot-preview-canvas" id="f25ShotPreviewCanvas"></canvas>
-              <img class="f25-shot-preview-img hidden" id="f25ShotPreviewImg" alt="地图截图预览（手机端可长按保存）" />
+              <img class="f25-shot-preview-img hidden" id="f25ShotPreviewImg" alt="Screenshot preview" />
             </div>
 
             <div class="f25-shot-controls">
               <div class="f25-shot-row">
-                <span class="f25-shot-lbl">画幅比例</span>
+                <span class="f25-shot-lbl" data-i18n="f25.shotAspect">${i18nT("f25.shotAspect", "画幅比例")}</span>
                 <div class="f25-shot-seg">
-                  <button type="button" class="f25-shot-ratio-btn is-on" data-shot-aspect="viewport">当前视口</button>
-                  <button type="button" class="f25-shot-ratio-btn" data-shot-aspect="16:9">16:9 横屏</button>
-                  <button type="button" class="f25-shot-ratio-btn" data-shot-aspect="4:3">4:3 配图</button>
+                  <button type="button" class="f25-shot-ratio-btn is-on" data-shot-aspect="viewport" data-i18n="f25.shotViewport">${i18nT("f25.shotViewport", "当前视口")}</button>
+                  <button type="button" class="f25-shot-ratio-btn" data-shot-aspect="16:9" data-i18n="f25.shot169">${i18nT("f25.shot169", "16:9 横屏")}</button>
+                  <button type="button" class="f25-shot-ratio-btn" data-shot-aspect="4:3" data-i18n="f25.shot43">${i18nT("f25.shot43", "4:3 配图")}</button>
                 </div>
               </div>
               <div class="f25-shot-row f25-shot-checks">
-                <label class="f25-shot-chk"><input type="checkbox" id="f25ShotIncLegend" checked /> 包含左下角图例与兵牌</label>
-                <label class="f25-shot-chk"><input type="checkbox" id="f25ShotIncCmd" checked /> 包含选中指挥链</label>
-                <label class="f25-shot-chk" id="f25ShotIncTrailsWrap"><input type="checkbox" id="f25ShotIncTrails" checked /> 包含推演轨迹与标绘箭头</label>
+                <label class="f25-shot-chk"><input type="checkbox" id="f25ShotIncLegend" checked /> <span data-i18n="f25.shotIncLegend">${i18nT("f25.shotIncLegend", "包含左下角图例与兵牌")}</span></label>
+                <label class="f25-shot-chk"><input type="checkbox" id="f25ShotIncCmd" checked /> <span data-i18n="f25.shotIncCmd">${i18nT("f25.shotIncCmd", "包含选中指挥链")}</span></label>
+                <label class="f25-shot-chk" id="f25ShotIncTrailsWrap"><input type="checkbox" id="f25ShotIncTrails" checked /> <span data-i18n="f25.shotIncTrails">${i18nT("f25.shotIncTrails", "包含推演轨迹与标绘箭头")}</span></label>
               </div>
-              <div class="f25-shot-note f25-shot-mobile-tip">手机端（微信 / iOS Safari）若点击保存无响应，可直接长按上方预览图保存到相册。</div>
+              <div class="f25-shot-note f25-shot-mobile-tip" data-i18n="f25.shotMobTip">${i18nT("f25.shotMobTip", "手机端（微信 / iOS Safari）若点击保存无响应，可直接长按上方预览图保存到相册。")}</div>
             </div>
 
             <div class="f25-shot-actions">
-              <button type="button" class="f25-shot-btn" id="f25ShotCancelBtn">取消</button>
-              <button type="button" class="f25-shot-btn is-primary" id="f25ShotConfirmBtn">确认保存 PNG</button>
+              <button type="button" class="f25-shot-btn" id="f25ShotCancelBtn" data-i18n="f25.shotCancel">${i18nT("f25.shotCancel", "取消")}</button>
+              <button type="button" class="f25-shot-btn is-primary" id="f25ShotConfirmBtn" data-i18n="f25.shotConfirm">${i18nT("f25.shotConfirm", "确认保存 PNG")}</button>
             </div>
           </div>
         </div>
@@ -3591,8 +3622,8 @@
         <!-- 右下角：上=单底图选择按钮+推演+截图；中=俄军(上)/乌军(下)对齐两排；下=格网/占领区/全屏（移动端化为底部图层抽屉） -->
         <div class="f25-bottom-right" id="f25LayerDrawer">
           <div class="f25-sheet-head">
-            <span class="f25-sheet-title">图层与底图设置</span>
-            <button type="button" class="f25-sheet-close" id="f25LayerCloseBtn" aria-label="关闭图层面板">×</button>
+            <span class="f25-sheet-title" data-i18n="f25.layerSheetTitle">${i18nT("f25.layerSheetTitle", "图层与底图设置")}</span>
+            <button type="button" class="f25-sheet-close" id="f25LayerCloseBtn" aria-label="Close">×</button>
           </div>
           <div class="f25-layer-dock f25-tools-dock" id="f25ToolsDock">
             <span class="f25-accent" aria-hidden="true"></span>
@@ -3600,68 +3631,68 @@
               <div class="f25-bm-picker" id="f25BmPicker">
                 <button type="button" class="f25-bm-trigger" id="f25BmTrigger" aria-haspopup="true" aria-expanded="false">
                   <span class="f25-bm-dot" id="f25BmDot"></span>
-                  <span id="f25BmCurrentTxt">底图 · LULC+DEM</span>
+                  <span id="f25BmCurrentTxt">${i18nT("f25.bmPrefix", "底图 · LULC+DEM", { name: i18nT("f25.bmLulcName", "LULC+DEM") })}</span>
                   <span class="f25-bm-caret">▴</span>
                 </button>
-                <div class="f25-bm-menu hidden" id="f25BmMenu" role="menu" aria-label="选择底图样式">
+                <div class="f25-bm-menu hidden" id="f25BmMenu" role="menu" aria-label="Basemap">
                   <button type="button" class="f25-bm-opt is-on" data-basemap="lulc" role="menuitem">
                     <span class="f25-bm-swatch" style="background:linear-gradient(135deg,#c9be74,#6b9a5b)"></span>
-                    <span class="f25-bm-opt-txt"><strong>LULC+DEM</strong><small>地表覆盖 + 强化地形起伏</small></span>
+                    <span class="f25-bm-opt-txt"><strong data-i18n="f25.bmLulcName">${i18nT("f25.bmLulcName", "LULC+DEM")}</strong><small data-i18n="f25.bmLulcDesc">${i18nT("f25.bmLulcDesc", "地表覆盖 + 强化地形起伏")}</small></span>
                   </button>
                   <button type="button" class="f25-bm-opt" data-basemap="satellite" role="menuitem">
                     <span class="f25-bm-swatch" style="background:linear-gradient(135deg,#3b4f34,#1f2d22)"></span>
-                    <span class="f25-bm-opt-txt"><strong>卫星影像</strong><small>ESRI 高清真实卫星底图</small></span>
+                    <span class="f25-bm-opt-txt"><strong data-i18n="f25.bmSatName">${i18nT("f25.bmSatName", "卫星影像")}</strong><small data-i18n="f25.bmSatDesc">${i18nT("f25.bmSatDesc", "ESRI 高清真实卫星底图")}</small></span>
                   </button>
                   <button type="button" class="f25-bm-opt" data-basemap="esri" role="menuitem">
                     <span class="f25-bm-swatch" style="background:linear-gradient(135deg,#ebe6d8,#c5d4c0)"></span>
-                    <span class="f25-bm-opt-txt"><strong>ESRI Standard</strong><small>离线标准矢量街道地形</small></span>
+                    <span class="f25-bm-opt-txt"><strong data-i18n="f25.bmEsriName">${i18nT("f25.bmEsriName", "ESRI Standard")}</strong><small data-i18n="f25.bmEsriDesc">${i18nT("f25.bmEsriDesc", "离线标准矢量街道地形")}</small></span>
                   </button>
                 </div>
               </div>
               <span class="f25-layer-sep" aria-hidden="true"></span>
-              <button type="button" class="f25-action-btn" id="f25SandboxBtn" aria-pressed="false" title="进入/退出推演编辑模式（可拖拽算子与标绘箭头）">推演</button>
-              <button type="button" class="f25-action-btn" id="f25ShotBtn" title="导出纯净地图截图（含左下角图例与右下角水印）">截图</button>
+              <button type="button" class="f25-action-btn" id="f25SandboxBtn" aria-pressed="false" data-i18n-title="f25.btnSandboxTitle" title="${i18nT("f25.btnSandboxTitle", "进入/退出推演编辑模式（可拖拽算子与标绘箭头）")}">${i18nT("f25.btnSandbox", "推演")}</button>
+              <button type="button" class="f25-action-btn" id="f25ShotBtn" data-i18n="f25.btnShot" data-i18n-title="f25.btnShotTitle" title="${i18nT("f25.btnShotTitle", "导出纯净地图截图（含左下角图例与右下角水印）")}">${i18nT("f25.btnShot", "截图")}</button>
             </div>
           </div>
 
           <div class="f25-layer-dock f25-units-dock" id="f25UnitsDock">
             <span class="f25-accent" aria-hidden="true"></span>
             <div class="f25-units-grid">
-              <button type="button" class="f25-layer-btn is-on" data-layer="showRuFlat" aria-pressed="true"><span class="f25-layer-dot"></span>俄军兵棋</button>
-              <button type="button" class="f25-layer-btn is-on" data-layer="showRuHq" aria-pressed="true"><span class="f25-layer-dot"></span>俄军指挥部</button>
-              <button type="button" class="f25-layer-btn is-on" data-layer="showUaFlat" aria-pressed="true"><span class="f25-layer-dot"></span>乌军兵棋</button>
-              <button type="button" class="f25-layer-btn is-on" data-layer="showUaHq" aria-pressed="true"><span class="f25-layer-dot"></span>乌军指挥部</button>
+              <button type="button" class="f25-layer-btn is-on" data-layer="showRuFlat" aria-pressed="true"><span class="f25-layer-dot"></span><span data-i18n="f25.layerRuFlat">${i18nT("f25.layerRuFlat", "俄军兵棋")}</span></button>
+              <button type="button" class="f25-layer-btn is-on" data-layer="showRuHq" aria-pressed="true"><span class="f25-layer-dot"></span><span data-i18n="f25.layerRuHq">${i18nT("f25.layerRuHq", "俄军指挥部")}</span></button>
+              <button type="button" class="f25-layer-btn is-on" data-layer="showUaFlat" aria-pressed="true"><span class="f25-layer-dot"></span><span data-i18n="f25.layerUaFlat">${i18nT("f25.layerUaFlat", "乌军兵棋")}</span></button>
+              <button type="button" class="f25-layer-btn is-on" data-layer="showUaHq" aria-pressed="true"><span class="f25-layer-dot"></span><span data-i18n="f25.layerUaHq">${i18nT("f25.layerUaHq", "乌军指挥部")}</span></button>
             </div>
           </div>
 
           <div class="f25-layer-dock" id="f25LayerDock">
             <span class="f25-accent" aria-hidden="true"></span>
             <div class="f25-dock-inner">
-              <button type="button" class="f25-layer-btn is-on" data-layer="showGrid" aria-pressed="true"><span class="f25-layer-dot"></span>格网</button>
-              <button type="button" class="f25-layer-btn is-on" data-layer="showZones" aria-pressed="true"><span class="f25-layer-dot"></span>占领区</button>
+              <button type="button" class="f25-layer-btn is-on" data-layer="showGrid" aria-pressed="true"><span class="f25-layer-dot"></span><span data-i18n="f25.layerGrid">${i18nT("f25.layerGrid", "格网")}</span></button>
+              <button type="button" class="f25-layer-btn is-on" data-layer="showZones" aria-pressed="true"><span class="f25-layer-dot"></span><span data-i18n="f25.layerZones">${i18nT("f25.layerZones", "占领区")}</span></button>
               <span class="f25-layer-sep" aria-hidden="true"></span>
-              <button type="button" class="f25-fs-btn" id="f25FsBtn" aria-pressed="false" title="切换全屏 / 小屏 (Esc 退出)">
+              <button type="button" class="f25-fs-btn" id="f25FsBtn" aria-pressed="false" data-i18n-title="f25.fsTitle" title="${i18nT("f25.fsTitle", "切换全屏 / 小屏 (Esc 退出)")}">
                 <svg class="f25-fs-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></svg>
-                <span class="f25-fs-txt">全屏</span>
+                <span class="f25-fs-txt">${i18nT("f25.fsEnter", "全屏")}</span>
               </button>
             </div>
           </div>
         </div>
 
         <!-- 移动端专属：右侧缩放按钮 + 底部精简工具栏 -->
-        <div class="f25-zoom-dock" aria-label="地图缩放控制">
-          <button type="button" class="f25-zoom-btn" id="f25ZoomInBtn" aria-label="放大地图">+</button>
-          <button type="button" class="f25-zoom-btn" id="f25ZoomOutBtn" aria-label="缩小地图">−</button>
+        <div class="f25-zoom-dock" aria-label="Zoom">
+          <button type="button" class="f25-zoom-btn" id="f25ZoomInBtn" aria-label="Zoom in">+</button>
+          <button type="button" class="f25-zoom-btn" id="f25ZoomOutBtn" aria-label="Zoom out">−</button>
         </div>
 
-        <div class="f25-mobile-bar" id="f25MobileBar" role="toolbar" aria-label="移动端快捷工具栏">
-          <button type="button" class="f25-mb-btn" id="f25MobLayerBtn" aria-expanded="false">图层</button>
-          <button type="button" class="f25-mb-btn" id="f25MobLegendBtn" aria-expanded="false">图例</button>
-          <button type="button" class="f25-mb-btn" id="f25MobSandboxBtn" aria-pressed="false">推演</button>
-          <button type="button" class="f25-mb-btn" id="f25MobShotBtn">截图</button>
+        <div class="f25-mobile-bar" id="f25MobileBar" role="toolbar" aria-label="Mobile toolbar">
+          <button type="button" class="f25-mb-btn" id="f25MobLayerBtn" aria-expanded="false" data-i18n="f25.mobLayer">${i18nT("f25.mobLayer", "图层")}</button>
+          <button type="button" class="f25-mb-btn" id="f25MobLegendBtn" aria-expanded="false" data-i18n="f25.mobLegend">${i18nT("f25.mobLegend", "图例")}</button>
+          <button type="button" class="f25-mb-btn" id="f25MobSandboxBtn" aria-pressed="false">${i18nT("f25.mobSandbox", "推演")}</button>
+          <button type="button" class="f25-mb-btn" id="f25MobShotBtn" data-i18n="f25.mobShot">${i18nT("f25.mobShot", "截图")}</button>
           <button type="button" class="f25-mb-btn f25-mb-fs" id="f25MobFsBtn" aria-pressed="false">
             <svg class="f25-fs-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></svg>
-            <span class="f25-fs-txt">全屏</span>
+            <span class="f25-fs-txt">${i18nT("f25.fsEnter", "全屏")}</span>
           </button>
         </div>
       </div>
@@ -3675,6 +3706,12 @@
     const SHRINK_PATH = '<path d="M6 2v4H2M10 6V2h4M10 14v-4h4M6 10v4H2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/>';
     let isFs = false;
 
+    function syncFsLabels() {
+      fsBtns.forEach(btn => {
+        const fsTxt = btn.querySelector(".f25-fs-txt");
+        if (fsTxt) fsTxt.textContent = isFs ? i18nT("f25.fsExit", "退出") : i18nT("f25.fsEnter", "全屏");
+      });
+    }
     function applyFs(next) {
       isFs = !!next;
       mountEl.classList.toggle("is-fullscreen", isFs);
@@ -3683,11 +3720,10 @@
       fsBtns.forEach(btn => {
         btn.classList.toggle("is-on", isFs);
         btn.setAttribute("aria-pressed", String(isFs));
-        const fsTxt = btn.querySelector(".f25-fs-txt");
         const fsIco = btn.querySelector(".f25-fs-ico");
-        if (fsTxt) fsTxt.textContent = isFs ? "退出" : "全屏";
         if (fsIco) fsIco.innerHTML = isFs ? SHRINK_PATH : EXPAND_PATH;
       });
+      syncFsLabels();
       const eng = getEngine();
       if (eng) requestAnimationFrame(() => eng.resize());
     }
@@ -3703,11 +3739,13 @@
     };
     fsBtns.forEach(btn => btn.addEventListener("click", onClick));
     window.addEventListener("keydown", onKey);
-    return () => {
+    const cleanup = () => {
       if (isFs) applyFs(false);
       fsBtns.forEach(btn => btn.removeEventListener("click", onClick));
       window.removeEventListener("keydown", onKey);
     };
+    cleanup.syncLabels = syncFsLabels;
+    return cleanup;
   }
 
   function resolveAuthDomain() {
@@ -3912,11 +3950,12 @@
       let shotAspect = "viewport";
       let focusedUnitUid = null;
 
-      const BM_LABELS = {
-        lulc: "底图 · LULC+DEM",
-        satellite: "底图 · 卫星影像",
-        esri: "底图 · ESRI Standard"
-      };
+      function getBmTriggerLabel(bm) {
+        const nameKey = bm === "satellite" ? "f25.bmSatName" : (bm === "esri" ? "f25.bmEsriName" : "f25.bmLulcName");
+        const fallback = bm === "satellite" ? "卫星影像" : (bm === "esri" ? "ESRI Standard" : "LULC+DEM");
+        return i18nT("f25.bmPrefix", `底图 · ${fallback}`, { name: i18nT(nameKey, fallback) });
+      }
+      let lastSandboxInfo = null;
 
       function closeMobileDrawers() {
         if (legendDrawer) legendDrawer.classList.remove("is-mobile-open");
@@ -3967,11 +4006,11 @@
           ucSbActions.classList.toggle("hidden", !inSb);
           if (!inSb) return;
           if (ucDimBtn) {
-            ucDimBtn.textContent = u.dimmedStatus ? "取消标灰" : "标灰";
+            ucDimBtn.textContent = u.dimmedStatus ? i18nT("f25.ucUndim", "取消标灰") : i18nT("f25.ucDim", "标灰");
             ucDimBtn.classList.toggle("is-on", !!u.dimmedStatus);
           }
           if (ucHideBtn) {
-            ucHideBtn.textContent = u.hiddenStatus ? "恢复显示" : "隐藏";
+            ucHideBtn.textContent = u.hiddenStatus ? i18nT("f25.ucShow", "恢复显示") : i18nT("f25.ucHide", "隐藏");
             ucHideBtn.classList.toggle("is-on", !!u.hiddenStatus);
           }
         }
@@ -3990,20 +4029,20 @@
 
           ucName.textContent = u.name || u.num;
           const bCls = isRu ? "f25-uc-badge is-ru" : "f25-uc-badge";
-          ucBadges.innerHTML = `<span class="${bCls}">${BRANCH_ZH[u.branch] || "部队"}</span>`;
+          ucBadges.innerHTML = `<span class="${bCls}">${getBranchLabel(u.branch)}</span>`;
 
           const parentU = activeEngine ? activeEngine.getParent(u.uid) : null;
           const kids = activeEngine ? activeEngine.getChildren(u.uid) : [];
 
           const rows = [
-            ["算子番号", u.num || "—"],
-            [isRu ? "所属师/军" : "所属军团", u.corps || "—"],
-            [isRu ? "集团军/集群" : "上级集群", u.army || "—"],
-            ["直属上级", parentU ? `${parentU.name} (${getEchelonMark(parentU.level)})` : "地图外/独立部队"]
+            [i18nT("f25.ucNum", "算子番号"), u.num || "—"],
+            [isRu ? i18nT("f25.ucCorpsRu", "所属师/军") : i18nT("f25.ucCorpsUa", "所属军团"), u.corps || "—"],
+            [isRu ? i18nT("f25.ucArmyRu", "集团军/集群") : i18nT("f25.ucArmyUa", "上级集群"), u.army || "—"],
+            [i18nT("f25.ucParent", "直属上级"), parentU ? `${parentU.name} (${getEchelonMark(parentU.level)})` : i18nT("f25.ucParentNone", "地图外/独立部队")]
           ];
           if (kids.length > 0) {
-            const kidNames = kids.slice(0, 7).map(k => k.num).join(" · ") + (kids.length > 7 ? ` 等 ${kids.length} 部` : "");
-            rows.push(["下辖单位", kidNames]);
+            const kidNames = kids.slice(0, 7).map(k => k.num).join(" · ") + (kids.length > 7 ? i18nT("f25.ucKidsMore", ` 等 ${kids.length} 部`, { n: kids.length }) : "");
+            rows.push([i18nT("f25.ucKids", "下辖单位"), kidNames]);
           }
           ucGrid.innerHTML = rows.map(([k, v]) => `<div class="f25-uc-k">${k}</div><div class="f25-uc-v">${v}</div>`).join("");
           syncUnitCardSandboxBar(u);
@@ -4023,16 +4062,17 @@
         }
 
         function onSandboxChange(info) {
+          lastSandboxInfo = info;
           const on = info.sandboxMode;
           if (sandboxBtn) {
             sandboxBtn.classList.toggle("is-on", on);
             sandboxBtn.setAttribute("aria-pressed", String(on));
-            sandboxBtn.textContent = on ? "推演中" : "推演";
+            sandboxBtn.textContent = on ? i18nT("f25.btnSandboxOn", "推演中") : i18nT("f25.btnSandbox", "推演");
           }
           if (mobSandboxBtn) {
             mobSandboxBtn.classList.toggle("is-on", on);
             mobSandboxBtn.setAttribute("aria-pressed", String(on));
-            mobSandboxBtn.textContent = on ? "推演中" : "推演";
+            mobSandboxBtn.textContent = on ? i18nT("f25.mobSandboxOn", "推演中") : i18nT("f25.mobSandbox", "推演");
           }
           if (sbBar) sbBar.classList.toggle("hidden", !on);
           if (stageEl) stageEl.classList.toggle("is-sandbox", on);
@@ -4048,7 +4088,7 @@
           if (sbResetBtn) sbResetBtn.disabled = !st.hasEdits;
           if (sbBadge) {
             const cnt = st.moved + st.styled + st.arrows;
-            sbBadge.textContent = cnt > 0 ? `推演模式 · 已改动 ${cnt}` : "推演模式";
+            sbBadge.textContent = cnt > 0 ? i18nT("f25.sbBadgeCnt", `推演模式 · 已改动 ${cnt}`, { n: cnt }) : i18nT("f25.sbBadge", "推演模式");
           }
           if (activeEngine) {
             syncUnitCardSandboxBar(activeEngine.getSelectedUnit());
@@ -4070,8 +4110,8 @@
           closeTransientMenus();
           ctxTargetUid = u.uid;
           ctxTitle.textContent = u.name || u.num;
-          ctxDimBtn.textContent = u.dimmedStatus ? "取消标灰" : "标灰（撤防 / 损毁）";
-          ctxHideBtn.textContent = u.hiddenStatus ? "恢复显示" : "临时隐藏";
+          ctxDimBtn.textContent = u.dimmedStatus ? i18nT("f25.ctxUndim", "取消标灰") : i18nT("f25.ctxDim", "标灰（撤防 / 损毁）");
+          ctxHideBtn.textContent = u.hiddenStatus ? i18nT("f25.ctxShow", "恢复显示") : i18nT("f25.ctxHide", "临时隐藏");
           const stW = mountEl.clientWidth || 1200;
           const stH = mountEl.clientHeight || 700;
           ctxMenu.style.left = `${Math.max(10, Math.min(stW - 190, mx + 8))}px`;
@@ -4193,7 +4233,8 @@
           }
           const matches = activeEngine.searchUnits(searchFaction, q);
           if (!matches.length) {
-            searchDrop.innerHTML = `<div class="f25-sr-empty">未在${searchFaction === "ru" ? "俄军" : "乌军"}中找到匹配番号</div>`;
+            const facLbl = searchFaction === "ru" ? i18nT("f25.searchRu", "俄军") : i18nT("f25.searchUa", "乌军");
+            searchDrop.innerHTML = `<div class="f25-sr-empty">${i18nT("f25.searchEmpty", `未在${facLbl}中找到匹配番号`, { faction: facLbl })}</div>`;
             searchDrop.classList.remove("hidden");
             return;
           }
@@ -4323,7 +4364,7 @@
               b.classList.toggle("is-on", on);
               b.setAttribute("aria-pressed", String(on));
             });
-            searchInput.placeholder = searchFaction === "ru" ? "搜俄军番号" : "搜乌军番号";
+            searchInput.placeholder = searchFaction === "ru" ? i18nT("f25.searchPhRu", "搜俄军番号") : i18nT("f25.searchPhUa", "搜乌军番号");
             renderSearchDropdown();
           });
         });
@@ -4376,7 +4417,7 @@
             e.stopPropagation();
             const bm = btn.dataset.basemap;
             mountEl.querySelectorAll(".f25-bm-opt").forEach(b => b.classList.toggle("is-on", b.dataset.basemap === bm));
-            if (bmCurrentTxt) bmCurrentTxt.textContent = BM_LABELS[bm] || "底图";
+            if (bmCurrentTxt) bmCurrentTxt.textContent = getBmTriggerLabel(bm);
             closeTransientMenus();
             if (activeEngine) activeEngine.setBasemap(bm);
           });
@@ -4467,15 +4508,40 @@
           document.removeEventListener("click", onStageDocClick);
           if (baseFsCleanup) baseFsCleanup();
         };
+
+        if (window.SiteI18n && window.SiteI18n.onChange) {
+          activeLangUnsub = window.SiteI18n.onChange(() => {
+            if (activeMount !== mountEl) return;
+            window.SiteI18n.applyDom(mountEl);
+            mountEl.querySelectorAll(".f25-sector-btn").forEach(btn => {
+              const sec = FRONT_SECTORS.find(s => s.id === btn.dataset.sectorId);
+              if (sec) btn.textContent = getSectorLabel(sec.id, sec.name);
+            });
+            if (searchInput) {
+              searchInput.placeholder = searchFaction === "ru" ? i18nT("f25.searchPhRu", "搜俄军番号") : i18nT("f25.searchPhUa", "搜乌军番号");
+            }
+            if (searchDrop && !searchDrop.classList.contains("hidden")) renderSearchDropdown();
+            if (bmCurrentTxt && activeEngine) bmCurrentTxt.textContent = getBmTriggerLabel(activeEngine.getBasemap());
+            if (lastSandboxInfo) onSandboxChange(lastSandboxInfo);
+            if (baseFsCleanup && baseFsCleanup.syncLabels) baseFsCleanup.syncLabels();
+            if (activeEngine) {
+              const sel = activeEngine.getSelectedUnit();
+              if (sel) renderUnitCard(sel);
+              activeEngine.resize();
+            }
+            if (shotModal && !shotModal.classList.contains("hidden")) refreshShotPreview();
+          });
+        }
       } catch (err) {
         if (mySeq !== mountSeq) return;
-        loader.textContent = (err && err.code === "AUTH_HOST") ? "当前域名未授权访问地图数据" : "前线 2.5D 沙盘加载失败";
+        loader.textContent = (err && err.code === "AUTH_HOST") ? i18nT("f25.errAuth", "当前域名未授权访问地图数据") : i18nT("f25.errLoad", "前线 2.5D 沙盘加载失败");
         console.error("[Frontline25DViewer]", err);
       }
     },
     unmount() {
       ++mountSeq;
       activeMount = null;
+      if (activeLangUnsub) { activeLangUnsub(); activeLangUnsub = null; }
       if (activeFsCleanup) { activeFsCleanup(); activeFsCleanup = null; }
       if (activeEngine) { activeEngine.destroy(); activeEngine = null; }
     }
