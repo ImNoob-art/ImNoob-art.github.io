@@ -202,6 +202,8 @@
     marine: "海军陆战队",
     mountain: "山地步兵",
     tdf: "国土防卫",
+    vol: "志愿军 (VOL)",
+    bars: "BARS 部队",
     ng: "国民警卫队",
     ng_elite: "亚速/宪章军团国民警卫队",
     border: "边防部队",
@@ -258,6 +260,7 @@
     else if (branch === "air_assault") bgFill = isRu ? "#2699db" : "#b52961"; // 俄军空突 #2699db / 乌军 #b52961
     else if (branch === "marine") bgFill = isRu ? "#12151a" : "#87adc0";      // 俄军海步黑色 / 乌军图5灰蓝
     else if (branch === "ng") bgFill = "#c8eba0";
+    else if (branch === "tdf" || branch === "vol" || branch === "bars") bgFill = "#9aa2ab";
     else if (branch === "ng_elite" || branch === "mech" || branch === "ua_ac") bgFill = "#4da34d";
     else if (branch === "police" || branch === "mountain" || branch === "engineer" || branch === "cbrn" || branch === "ew") bgFill = "#ffffff";
     else if (branch === "uav") bgFill = "#243597";
@@ -525,12 +528,21 @@
       }
       g.font = `900 ${Math.round((tag.length >= 4 ? 22 : 26) * sc)}px "Arial Black", Arial, sans-serif`;
       g.fillText(tag, bcx, bcy + 1 * sc);
+    } else if (branch === "tdf" || branch === "vol" || branch === "bars") {
+      // 灰色摩托化步兵兵牌（标准 NATO 交叉 X + 中央竖线 |，统一用于俄军 VOL/BARS 与乌军国土防御旅）
+      drawFullX("#0e1114", 3.8 * sc);
+      g.strokeStyle = "#0e1114";
+      g.lineWidth = 3.8 * sc;
+      g.beginPath();
+      g.moveTo(bcx, by);
+      g.lineTo(bcx, by + bh);
+      g.stroke();
     } else {
       drawFullX("#0e1114", 3.8 * sc);
-      if (branch === "tdf" || branch === "border") {
+      if (branch === "border") {
         g.fillStyle = "#0e1114"; g.textAlign = "center"; g.textBaseline = "middle";
         g.font = `900 ${Math.round(13 * sc)}px Arial, sans-serif`;
-        g.fillText(branch === "tdf" ? "TDF" : "BG", bcx, by + bh - 9 * sc);
+        g.fillText("BG", bcx, by + bh - 9 * sc);
       }
     }
     g.restore();
@@ -816,6 +828,13 @@
       const tag = u.level === 7 ? "AC" : (u.level === 8 ? "CAA" : (u.level === 9 ? "GF" : "HQ"));
       g.font = `900 ${tag.length >= 3 ? 25 : 29}px "Arial Black", Arial, sans-serif`;
       g.fillText(tag, cx, cy + 1);
+    } else if (br === "vol" || br === "bars") {
+      drawDiagX(4.2);
+      g.strokeStyle = inkCol; g.lineWidth = 4.0;
+      g.beginPath();
+      g.moveTo(cx, cy - R * 0.72);
+      g.lineTo(cx, cy + R * 0.72);
+      g.stroke();
     } else {
       drawDiagX(4.2);
     }
@@ -994,41 +1013,75 @@
     const INFILTRATION_RINGS = opts.zonesData.infiltration || [];
     const FRONTLINE_SEGS = opts.zonesData.frontline || [];
 
-    const GRID_CELL = opts.unitsData.gridCellM || 5000.0;
-    const GRID_OX = opts.unitsData.gridOriginX || META.xmin;
-    const GRID_OY = opts.unitsData.gridOriginY || META.ymin;
-    const DATE_EN = formatEnDate(opts.unitsData.date || opts.zonesData.date);
+    const SNAPSHOTS = (Array.isArray(opts.snapshots) && opts.snapshots.length)
+      ? opts.snapshots
+      : [Object.assign({ id: (opts.unitsData && opts.unitsData.date) || opts.zonesData.date || "latest", date: (opts.unitsData && opts.unitsData.date) || opts.zonesData.date || "2026-12-26", hasUaCmd: true, hasRuCmd: true }, opts.unitsData || {})];
+    const LATEST_SNAP_ID = SNAPSHOTS[0].id;
+    const SNAP_CACHE = new Map();
 
-    const ALL_UNITS = (opts.unitsData.units || []).map(u => {
-      const isFlag = u.level >= 6;
-      const sprite = isFlag
-        ? (u.faction === "ru" ? buildRuDiamondFlagSprite(u) : buildUaFlagBannerSprite(u))
-        : buildCounterTopSprite(u);
-      return Object.assign({}, u, {
-        isFlag,
-        sprite,
-        origCx: u.cx,
-        origCy: u.cy,
-        origGx: u.gx,
-        origGy: u.gy,
-        dimmedStatus: false,
-        hiddenStatus: false
+    function buildSnapshotBundle(snap) {
+      const cached = SNAP_CACHE.get(snap.id);
+      if (cached) return cached;
+      const allUnits = (snap.units || []).map(u => {
+        const isFlag = u.level >= 6;
+        const sprite = isFlag
+          ? (u.faction === "ru" ? buildRuDiamondFlagSprite(u) : buildUaFlagBannerSprite(u))
+          : buildCounterTopSprite(u);
+        return Object.assign({}, u, {
+          isFlag,
+          sprite,
+          origCx: u.cx,
+          origCy: u.cy,
+          origGx: u.gx,
+          origGy: u.gy,
+          dimmedStatus: false,
+          hiddenStatus: false
+        });
       });
-    });
-
-    const FLAT_UNITS = ALL_UNITS.filter(u => !u.isFlag);
-    const FLAG_UNITS = ALL_UNITS.filter(u => u.isFlag);
-
-    const UNIT_BY_UID = new Map();
-    const CHILDREN_BY_UID = new Map();
-    for (const u of ALL_UNITS) {
-      UNIT_BY_UID.set(u.uid, u);
-      CHILDREN_BY_UID.set(u.uid, []);
+      const flatUnits = allUnits.filter(u => !u.isFlag);
+      const flagUnits = allUnits.filter(u => u.isFlag);
+      const unitByUid = new Map();
+      const childrenByUid = new Map();
+      for (const u of allUnits) {
+        unitByUid.set(u.uid, u);
+        childrenByUid.set(u.uid, []);
+      }
+      const cmdLinks = (snap.links || []).filter(lk => unitByUid.has(lk.p) && unitByUid.has(lk.c));
+      for (const lk of cmdLinks) {
+        childrenByUid.get(lk.p).push(lk.c);
+      }
+      const bundle = {
+        snap,
+        id: snap.id,
+        dateIso: snap.date || opts.zonesData.date || "2026-12-26",
+        dateEn: formatEnDate(snap.date || opts.zonesData.date),
+        gridCell: snap.gridCellM || 5000.0,
+        gridOx: snap.gridOriginX || META.xmin,
+        gridOy: snap.gridOriginY || META.ymin,
+        allUnits,
+        flatUnits,
+        flagUnits,
+        unitByUid,
+        childrenByUid,
+        cmdLinks
+      };
+      SNAP_CACHE.set(snap.id, bundle);
+      return bundle;
     }
-    const CMD_LINKS = (opts.unitsData.links || []).filter(lk => UNIT_BY_UID.has(lk.p) && UNIT_BY_UID.has(lk.c));
-    for (const lk of CMD_LINKS) {
-      CHILDREN_BY_UID.get(lk.p).push(lk.c);
-    }
+
+    const initSnap = SNAPSHOTS.find(s => s.id === opts.defaultSnapshotId) || SNAPSHOTS[0];
+    let activeBundle = buildSnapshotBundle(initSnap);
+    let GRID_CELL = activeBundle.gridCell;
+    let GRID_OX = activeBundle.gridOx;
+    let GRID_OY = activeBundle.gridOy;
+    let DATE_ISO = activeBundle.dateIso;
+    let DATE_EN = activeBundle.dateEn;
+    let ALL_UNITS = activeBundle.allUnits;
+    let FLAT_UNITS = activeBundle.flatUnits;
+    let FLAG_UNITS = activeBundle.flagUnits;
+    let UNIT_BY_UID = activeBundle.unitByUid;
+    let CHILDREN_BY_UID = activeBundle.childrenByUid;
+    let CMD_LINKS = activeBundle.cmdLinks;
 
     // 底图池 1：LULC + 强化 DEM（本地 9×9，仅当当前底图为 lulc 时触发重绘）
     const lulcOv = new Image(); let lulcOvReady = false;
@@ -1117,6 +1170,7 @@
       showGrid: true,
       showZones: true,
       activeSectorId: initSec.id,
+      snapshotId: activeBundle.id,
       hoveredUid: null,
       selectedUid: null,
       hoveredCell: null,
@@ -2286,7 +2340,7 @@
         const cardW = Math.round((en ? 298 : 234) * k);
         const colStep = en ? 144 : 112;
         const h1 = Math.round(68 * k);
-        const h2 = Math.round(112 * k);
+        const h2 = Math.round(130 * k);
         const gap = Math.round(8 * k);
         const x0 = pad;
         const y2 = H - pad - h2;
@@ -2362,7 +2416,9 @@
           ["#87adc0", "#0c3b55", "⚓", i18nT("f25.natoMar", "乌海步 / 俄海步")],
           ["#c8eba0", "#111", "✕", i18nT("f25.natoNg", "国民警卫队")],
           ["#243597", "#fff", "▾", i18nT("f25.natoUav", "无人机")],
-          ["#ffffff", "#111", "▲", i18nT("f25.natoMtn", "山地/警察/工兵")]
+          ["#ffffff", "#111", "▲", i18nT("f25.natoMtn", "山地/警察/工兵")],
+          ["#9aa2ab", "#111", "motor", i18nT("f25.natoMotor", "防卫/志愿/BARS")],
+          ["#ffcb05", "#111", "╱", i18nT("f25.natoRecon", "侦察/特战")]
         ];
         tCtx.save();
         for (let i = 0; i < natoItems.length; i++) {
@@ -2375,10 +2431,19 @@
           tCtx.fillRect(rx, ry - sh * 0.5, sw, sh);
           tCtx.strokeStyle = "#111"; tCtx.lineWidth = 1.2 * k;
           tCtx.strokeRect(rx, ry - sh * 0.5, sw, sh);
-          tCtx.fillStyle = fg;
-          tCtx.font = `900 ${Math.round(8 * k)}px Arial, sans-serif`;
-          tCtx.textAlign = "center"; tCtx.textBaseline = "middle";
-          tCtx.fillText(sym, rx + sw * 0.5, ry + 0.5);
+          if (sym === "motor") {
+            tCtx.strokeStyle = fg; tCtx.lineWidth = 1.15 * k;
+            tCtx.beginPath();
+            tCtx.moveTo(rx, ry - sh * 0.5); tCtx.lineTo(rx + sw, ry + sh * 0.5);
+            tCtx.moveTo(rx + sw, ry - sh * 0.5); tCtx.lineTo(rx, ry + sh * 0.5);
+            tCtx.moveTo(rx + sw * 0.5, ry - sh * 0.5); tCtx.lineTo(rx + sw * 0.5, ry + sh * 0.5);
+            tCtx.stroke();
+          } else {
+            tCtx.fillStyle = fg;
+            tCtx.font = `900 ${Math.round(8 * k)}px Arial, sans-serif`;
+            tCtx.textAlign = "center"; tCtx.textBaseline = "middle";
+            tCtx.fillText(sym, rx + sw * 0.5, ry + 0.5);
+          }
           tCtx.fillStyle = "#d0dae4";
           tCtx.font = `600 ${Math.round((en ? 10 : 10.5) * k)}px "Helvetica Neue", "Microsoft YaHei", Arial, sans-serif`;
           tCtx.textAlign = "left";
@@ -3381,8 +3446,79 @@
       isSandboxMode() { return !!state.sandboxMode; },
       getSelectedUnit() { return state.selectedUid ? UNIT_BY_UID.get(state.selectedUid) : null; },
       hasSandboxEdits,
-      getDateIso() { return opts.unitsData.date || opts.zonesData.date || "2026-12-26"; },
+      getDateIso() { return DATE_ISO; },
       getDateEn() { return DATE_EN; },
+      getSnapshots() {
+        return SNAPSHOTS.map((s, idx) => ({
+          id: s.id,
+          date: s.date,
+          uaCount: s.uaCount != null ? s.uaCount : (s.units || []).filter(u => u.faction === "ua").length,
+          ruCount: s.ruCount != null ? s.ruCount : (s.units || []).filter(u => u.faction === "ru").length,
+          hasUaCmd: s.hasUaCmd !== false,
+          hasRuCmd: !!s.hasRuCmd,
+          isLatest: idx === 0
+        }));
+      },
+      getActiveSnapshot() {
+        const idx = SNAPSHOTS.findIndex(s => s.id === state.snapshotId);
+        const s = SNAPSHOTS[idx >= 0 ? idx : 0];
+        return {
+          id: s.id,
+          date: s.date,
+          uaCount: s.uaCount != null ? s.uaCount : ALL_UNITS.filter(u => u.faction === "ua").length,
+          ruCount: s.ruCount != null ? s.ruCount : ALL_UNITS.filter(u => u.faction === "ru").length,
+          hasUaCmd: s.hasUaCmd !== false,
+          hasRuCmd: !!s.hasRuCmd,
+          isLatest: s.id === LATEST_SNAP_ID
+        };
+      },
+      setSnapshot(snapId) {
+        const target = SNAPSHOTS.find(s => s.id === snapId);
+        if (!target || target.id === state.snapshotId) return false;
+        const prevSel = state.selectedUid ? UNIT_BY_UID.get(state.selectedUid) : null;
+        const prevKey = prevSel ? { faction: prevSel.faction, name: prevSel.name, num: prevSel.num, level: prevSel.level } : null;
+
+        // 切期前清理当前期推演临时改动，避免跨期 UID 错乱
+        for (const u of ALL_UNITS) {
+          u.cx = u.origCx; u.cy = u.origCy; u.gx = u.origGx; u.gy = u.origGy;
+          u.dimmedStatus = false; u.hiddenStatus = false;
+        }
+        state.customArrows = [];
+        state.undoStack = [];
+        state.draggingUnit = null;
+        state.drawingArrow = null;
+
+        activeBundle = buildSnapshotBundle(target);
+        GRID_CELL = activeBundle.gridCell;
+        GRID_OX = activeBundle.gridOx;
+        GRID_OY = activeBundle.gridOy;
+        DATE_ISO = activeBundle.dateIso;
+        DATE_EN = activeBundle.dateEn;
+        ALL_UNITS = activeBundle.allUnits;
+        FLAT_UNITS = activeBundle.flatUnits;
+        FLAG_UNITS = activeBundle.flagUnits;
+        UNIT_BY_UID = activeBundle.unitByUid;
+        CHILDREN_BY_UID = activeBundle.childrenByUid;
+        CMD_LINKS = activeBundle.cmdLinks;
+        state.snapshotId = activeBundle.id;
+        state.hoveredUid = null;
+
+        // 尽量在目标期中保持聚焦同一部队，便于对比调动与指挥链变化
+        let nextSel = null;
+        if (prevKey) {
+          nextSel = ALL_UNITS.find(u => u.faction === prevKey.faction && u.name === prevKey.name) || null;
+          if (!nextSel) {
+            const cands = ALL_UNITS.filter(u => u.faction === prevKey.faction && u.num === prevKey.num && u.level === prevKey.level);
+            if (cands.length === 1) nextSel = cands[0];
+          }
+        }
+        state.selectedUid = nextSel ? nextSel.uid : null;
+        if (opts.onUnitFocus) opts.onUnitFocus(nextSel);
+        notifySandbox();
+        if (opts.onSnapshotChange) opts.onSnapshotChange(this.getActiveSnapshot());
+        render();
+        return true;
+      },
       hasSelectedUnit() { return !!state.selectedUid; },
       renderExportToCanvas,
       rotateBy(deltaRad) {
@@ -3447,11 +3583,28 @@
         <canvas class="f25-canvas" id="f25Canvas"></canvas>
         <div class="f25-loader" id="f25Loader" data-i18n="f25.loader">${i18nT("f25.loader", "正在加载 2.5D 前线高精地形与俄乌兵棋数据...")}</div>
 
-        <!-- 左上角：更新日期 + 水平旋转罗盘 + 部队番号搜索（区分俄军/乌军） -->
+        <!-- 左上角：更新切换按钮（当天有更新显示红点） + 更新日期 + 水平旋转罗盘 + 部队番号搜索 -->
         <div class="f25-hud-top-left">
-          <div class="f25-date-bar">
+          <div class="f25-upd-picker" id="f25UpdPicker">
+            <button type="button" class="f25-upd-btn" id="f25UpdBtn" aria-haspopup="true" aria-expanded="false" data-i18n-title="f25.updBtnTitle" title="${i18nT("f25.updBtnTitle", "查看并切换部队数据更新")}">
+              <svg class="f25-upd-ico" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0-6 6v3.6l-1.5 2.4c-.3.5 0 1.2.6 1.2h13.8c.6 0 .9-.7.6-1.2L18 12.6V9a6 6 0 0 0-6-6Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+                <path d="M9.6 18.2a2.5 2.5 0 0 0 4.8 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+              </svg>
+              <span class="f25-upd-dot hidden" id="f25UpdDot" aria-hidden="true"></span>
+            </button>
+            <div class="f25-upd-panel hidden" id="f25UpdPanel" role="menu" aria-label="Updates">
+              <div class="f25-upd-head">
+                <span class="f25-upd-title" data-i18n="f25.updTitle">${i18nT("f25.updTitle", "更新")}</span>
+                <button type="button" class="f25-upd-close" id="f25UpdClose" aria-label="Close">×</button>
+              </div>
+              <div class="f25-upd-list" id="f25UpdList"></div>
+            </div>
+          </div>
+
+          <div class="f25-date-bar" id="f25DateBar">
             <span class="f25-accent" aria-hidden="true"></span>
-            <span class="f25-date-label" data-i18n="f25.dateLabel">${i18nT("f25.dateLabel", "UPDATED")}</span>
+            <span class="f25-date-label" id="f25DateLabel" data-i18n="f25.dateLabel">${i18nT("f25.dateLabel", "UPDATED")}</span>
             <span class="f25-date-val" id="f25DateVal">${i18nT("site.loading", "Loading...")}</span>
           </div>
 
@@ -3538,6 +3691,8 @@
               <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#c8eba0">✕</span><span data-i18n="f25.natoNg">${i18nT("f25.natoNg", "国民警卫队")}</span></div>
               <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#243597;color:#fff">▾</span><span data-i18n="f25.natoUav">${i18nT("f25.natoUav", "无人机")}</span></div>
               <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#ffffff">▲</span><span data-i18n="f25.natoMtn">${i18nT("f25.natoMtn", "山地/警察/工兵")}</span></div>
+              <div class="f25-leg-row"><span class="f25-swatch-nato f25-swatch-motor" style="background:#9aa2ab"><svg viewBox="0 0 16 11" width="14" height="9" aria-hidden="true"><path d="M0 0L16 11M16 0L0 11M8 0V11" stroke="#111" stroke-width="1.5" fill="none"/></svg></span><span data-i18n="f25.natoMotor">${i18nT("f25.natoMotor", "防卫/志愿/BARS")}</span></div>
+              <div class="f25-leg-row"><span class="f25-swatch-nato" style="background:#ffcb05">╱</span><span data-i18n="f25.natoRecon">${i18nT("f25.natoRecon", "侦察/特战")}</span></div>
             </div>
             <div class="f25-echelon-note" data-i18n="f25.hintBottom">${i18nT("f25.hintBottom", "WASD 移动 · 右键/Q/E 旋转视角 · 点击单位显示指挥链")}</div>
           </div>
@@ -3735,6 +3890,13 @@
         modal.classList.add("hidden");
         return;
       }
+      const updP = mountEl.querySelector("#f25UpdPanel");
+      if (updP && !updP.classList.contains("hidden")) {
+        updP.classList.add("hidden");
+        const ub = mountEl.querySelector("#f25UpdBtn");
+        if (ub) { ub.classList.remove("is-open"); ub.setAttribute("aria-expanded", "false"); }
+        return;
+      }
       if (isFs) applyFs(false);
     };
     fsBtns.forEach(btn => btn.addEventListener("click", onClick));
@@ -3822,12 +3984,30 @@
     return JSON.parse(text);
   }
 
+  function normalizeDecodedPack(obj) {
+    if (!obj || !obj.zones) throw new Error("Invalid frontline pack structure");
+    if (Array.isArray(obj.snapshots) && obj.snapshots.length > 0) {
+      return {
+        zones: obj.zones,
+        snapshots: obj.snapshots,
+        defaultSnapshotId: obj.defaultSnapshotId || obj.snapshots[0].id
+      };
+    }
+    const u = obj.units || {};
+    const iso = u.date || obj.zones.date || "2026-12-26";
+    return {
+      zones: obj.zones,
+      snapshots: [Object.assign({ id: iso, date: iso, hasUaCmd: true, hasRuCmd: true }, u)],
+      defaultSnapshotId: iso
+    };
+  }
+
   let frontlineScriptPromise = null;
   function loadFrontlineBundleViaScript() {
     const resolveFromGlobal = async () => {
       if (window.__F25_PACK__) {
         const obj = await decodeKmp1(b64ToBytes(window.__F25_PACK__), "frontline");
-        return [obj.zones, obj.units];
+        return normalizeDecodedPack(obj);
       }
       throw new Error("frontline_data.js loaded without pack");
     };
@@ -3854,7 +4034,7 @@
       if (!r.ok) throw new Error("pack HTTP " + r.status);
       const buf = await r.arrayBuffer();
       const obj = await decodeKmp1(new Uint8Array(buf), "frontline");
-      return [obj.zones, obj.units];
+      return normalizeDecodedPack(obj);
     } catch (err) {
       if (err && err.code === "AUTH_HOST") throw err;
       return loadFrontlineBundleViaScript();
@@ -3883,6 +4063,14 @@
       const ucDimBtn = mountEl.querySelector("#f25UcDimBtn");
       const ucHideBtn = mountEl.querySelector("#f25UcHideBtn");
       const ucResetBtn = mountEl.querySelector("#f25UcResetBtn");
+
+      const dateValEl = mountEl.querySelector("#f25DateVal");
+      const updPicker = mountEl.querySelector("#f25UpdPicker");
+      const updBtn = mountEl.querySelector("#f25UpdBtn");
+      const updDot = mountEl.querySelector("#f25UpdDot");
+      const updPanel = mountEl.querySelector("#f25UpdPanel");
+      const updClose = mountEl.querySelector("#f25UpdClose");
+      const updList = mountEl.querySelector("#f25UpdList");
 
       const compassSvg = mountEl.querySelector("#f25CompassSvg");
       const yawDegEl = mountEl.querySelector("#f25YawDeg");
@@ -3981,6 +4169,13 @@
           bmMenu.classList.add("hidden");
           if (bmTrigger) bmTrigger.setAttribute("aria-expanded", "false");
         }
+        if (updPanel) {
+          updPanel.classList.add("hidden");
+          if (updBtn) {
+            updBtn.classList.remove("is-open");
+            updBtn.setAttribute("aria-expanded", "false");
+          }
+        }
         if (ctxMenu) ctxMenu.classList.add("hidden");
         if (arrowPop) arrowPop.classList.add("hidden");
         if (searchDrop) searchDrop.classList.add("hidden");
@@ -3990,13 +4185,16 @@
       }
 
       try {
-        const [zonesData, unitsData] = await loadFrontlineData();
+        const packData = await loadFrontlineData();
         // 严格防并发竞态：若在异步加载期间被再次 mount 或 unmount，立即中止防止双引擎重叠闪屏！
         if (mySeq !== mountSeq || activeMount !== mountEl) return;
 
+        const zonesData = packData.zones;
+        const snapshots = packData.snapshots;
+        const defaultSnapshotId = packData.defaultSnapshotId;
         loader.classList.add("hidden");
-        const dateEl = mountEl.querySelector("#f25DateVal");
-        if (dateEl) dateEl.textContent = formatEnDate(unitsData.date || zonesData.date);
+        const initSnapMeta = snapshots.find(s => s.id === defaultSnapshotId) || snapshots[0];
+        if (dateValEl) dateValEl.textContent = formatEnDate((initSnapMeta && initSnapMeta.date) || zonesData.date);
 
         const canvas = mountEl.querySelector("#f25Canvas");
 
@@ -4256,18 +4454,84 @@
           searchDrop.classList.remove("hidden");
         }
 
+        function getLocalTodayIso() {
+          const d = new Date();
+          const y = d.getFullYear();
+          const m = String(d.getMonth() + 1).padStart(2, "0");
+          const day = String(d.getDate()).padStart(2, "0");
+          return `${y}-${m}-${day}`;
+        }
+
+        function formatUpdItemDate(iso) {
+          if (isEnLang()) return formatEnDate(iso);
+          const m = String(iso || "").match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+          return m ? `${m[1]}年${Number(m[2])}月${Number(m[3])}日` : String(iso || "—");
+        }
+
+        function syncSnapshotUi(activeSnap) {
+          if (!activeEngine) return;
+          const cur = activeSnap || activeEngine.getActiveSnapshot();
+          const snaps = activeEngine.getSnapshots();
+          const todayIso = getLocalTodayIso();
+          const hasTodayUpd = snaps.some(sn => sn.date === todayIso);
+
+          if (dateValEl) dateValEl.textContent = formatEnDate(cur.date);
+          if (updDot) updDot.classList.toggle("hidden", !hasTodayUpd);
+
+          if (updList) {
+            updList.innerHTML = snaps.map(sn => {
+              const isOn = sn.id === cur.id;
+              const isToday = sn.date === todayIso;
+              return `<button type="button" class="f25-upd-item${isOn ? " is-on" : ""}" data-snap-id="${sn.id}" role="menuitemradio" aria-checked="${isOn}"><span class="f25-upd-item-date">${formatUpdItemDate(sn.date)}</span>${isToday ? '<span class="f25-upd-item-dot" aria-hidden="true"></span>' : ""}</button>`;
+            }).join("");
+            updList.querySelectorAll(".f25-upd-item").forEach(btn => {
+              btn.addEventListener("click", e => {
+                e.stopPropagation();
+                const sid = btn.dataset.snapId;
+                closeTransientMenus();
+                if (activeEngine) activeEngine.setSnapshot(sid);
+              });
+            });
+          }
+          if (searchDrop && !searchDrop.classList.contains("hidden")) renderSearchDropdown();
+          if (shotModal && !shotModal.classList.contains("hidden")) refreshShotPreview();
+        }
+
         activeEngine = createEngine(canvas, {
           zonesData,
-          unitsData,
+          snapshots,
+          defaultSnapshotId,
           onUnitFocus: renderUnitCard,
           onSectorActive: setSectorActiveBtn,
           onYawChange,
           onSandboxChange,
+          onSnapshotChange: syncSnapshotUi,
           onUnitContextMenu: openUnitContextMenu,
           onArrowContext: openArrowContext,
           onDismissMenus: closeTransientMenus,
           isModalOpen: () => !!(shotModal && !shotModal.classList.contains("hidden"))
         });
+
+        syncSnapshotUi(activeEngine.getActiveSnapshot());
+
+        if (updBtn && updPanel) {
+          updBtn.addEventListener("click", e => {
+            e.stopPropagation();
+            const willOpen = updPanel.classList.contains("hidden");
+            closeTransientMenus();
+            if (willOpen) {
+              updPanel.classList.remove("hidden");
+              updBtn.classList.add("is-open");
+              updBtn.setAttribute("aria-expanded", "true");
+            }
+          });
+        }
+        if (updClose) {
+          updClose.addEventListener("click", e => {
+            e.stopPropagation();
+            closeTransientMenus();
+          });
+        }
 
         // 移动端搜索展开/收起
         if (mobSearchBtn) {
@@ -4480,6 +4744,7 @@
         });
 
         const onStageDocClick = e => {
+          const inUpd = updPicker && updPicker.contains(e.target);
           const inPicker = bmPicker && bmPicker.contains(e.target);
           const inCtx = ctxMenu && ctxMenu.contains(e.target);
           const inArrow = arrowPop && arrowPop.contains(e.target);
@@ -4488,7 +4753,7 @@
           const inLayer = layerDrawer && layerDrawer.contains(e.target);
           const inLegend = legendDrawer && legendDrawer.contains(e.target);
           const inMobBar = mountEl.querySelector("#f25MobileBar") && mountEl.querySelector("#f25MobileBar").contains(e.target);
-          if (!inPicker && !inCtx && !inArrow && !inSearch && !inMobSearch && !inLayer && !inLegend && !inMobBar) {
+          if (!inUpd && !inPicker && !inCtx && !inArrow && !inSearch && !inMobSearch && !inLayer && !inLegend && !inMobBar) {
             closeTransientMenus();
           }
         };
@@ -4525,6 +4790,7 @@
             if (lastSandboxInfo) onSandboxChange(lastSandboxInfo);
             if (baseFsCleanup && baseFsCleanup.syncLabels) baseFsCleanup.syncLabels();
             if (activeEngine) {
+              syncSnapshotUi(activeEngine.getActiveSnapshot());
               const sel = activeEngine.getSelectedUnit();
               if (sel) renderUnitCard(sel);
               activeEngine.resize();
